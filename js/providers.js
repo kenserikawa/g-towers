@@ -1,7 +1,7 @@
 import { toggleCoverage, isCoverageVisible } from './map.js';
 import { toggleEMF, isEMFVisible } from './emf.js';
 import { snapToLocation, getGeoStatus, getUserLatLng } from './geolocation.js';
-import { togglePanel as toggleLeaderboard, isLeaderboardOpen } from './leaderboard.js';
+import { togglePanel as toggleLeaderboard } from './leaderboard.js';
 import { buildWeatherPanelSection, setWeatherPanelRef, setWeatherMetric, forceRefreshWeather, refreshWeather } from './weather.js';
 
 // Tile provider registry — all free, no API keys required

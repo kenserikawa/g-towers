@@ -354,7 +354,7 @@ BEGIN
   WHERE se.created_at >= now() - interval '7 days'
   GROUP BY se.user_id, p.display_name, us.accuracy_multiplier, us.rank_label,
            us.total_pins, us.verified_pins, us.disputed_pins, us.total_photos
-  ORDER BY week_score DESC
+  ORDER BY (SUM(se.points) * us.accuracy_multiplier) DESC
   LIMIT p_limit;
 END;
 $$;

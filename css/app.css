@@ -1403,7 +1403,7 @@ body {
   font-size: 0.75rem;
   letter-spacing: 0.1em;
 }
-.lb-close {
+.lb-panel-close {
   background: none;
   border: none;
   color: var(--muted);
@@ -1411,7 +1411,7 @@ body {
   font-size: 0.7rem;
   cursor: pointer;
 }
-.lb-close:hover { color: var(--text); }
+.lb-panel-close:hover { color: var(--text); }
 
 .lb-filters {
   display: flex;

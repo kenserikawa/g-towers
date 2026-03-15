@@ -96,7 +96,7 @@ function buildPanel() {
   title.textContent = '> LEADERBOARD';
   var closeBtn = document.createElement('button');
   closeBtn.type = 'button';
-  closeBtn.className = 'lb-close';
+  closeBtn.className = 'lb-panel-close';
   closeBtn.textContent = '[ \u00D7 ]';
   closeBtn.addEventListener('click', togglePanel);
   header.appendChild(title);
@@ -229,7 +229,9 @@ async function refreshList() {
       ? Math.round((entry.week_score || 0) * (entry.accuracy_multiplier || 1))
       : Math.round((entry.total_score || 0) * (entry.accuracy_multiplier || 1));
     var accuracyPct = entry.total_pins > 0
-      ? Math.round(((entry.verified_pins || 0) / entry.total_pins) * 100)
+      ? Math.max(0, Math.min(100, Math.round(
+          (((entry.verified_pins || 0) / entry.total_pins) -
+           ((entry.disputed_pins || 0) / entry.total_pins) * 1.5) * 100)))
       : 0;
 
     var row = document.createElement('div');
