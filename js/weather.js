@@ -91,6 +91,8 @@ async function fetchWeatherGrid(bounds) {
     chunks.push(points.slice(i, i + 50));
   }
 
+  console.log('[weather] Grid: ' + points.length + ' points in ' + chunks.length + ' chunks');
+
   const allResults = [];
   for (const chunk of chunks) {
     const latList = chunk.map(function (p) { return p.lat; }).join(',');
@@ -104,7 +106,10 @@ async function fetchWeatherGrid(bounds) {
 
     try {
       const res = await fetch(url);
-      if (!res.ok) continue;
+      if (!res.ok) {
+        console.warn('[weather] Chunk fetch failed:', res.status);
+        continue;
+      }
       const json = await res.json();
 
       // Open-Meteo returns array for multiple locations or single object for one
@@ -113,10 +118,21 @@ async function fetchWeatherGrid(bounds) {
       } else if (json.current) {
         // Single location result
         allResults.push(json);
+      } else {
+        console.warn('[weather] Unexpected response shape:', Object.keys(json));
       }
     } catch (err) {
       console.warn('[weather] Grid fetch failed for chunk:', err);
     }
+  }
+
+  console.log('[weather] Total results: ' + allResults.length);
+  if (allResults.length > 0) {
+    var sample = allResults[0];
+    console.log('[weather] Sample point:', sample.latitude, sample.longitude,
+      'humidity=' + (sample.current ? sample.current.relative_humidity_2m : 'N/A'),
+      'wind=' + (sample.current ? sample.current.wind_speed_10m : 'N/A'),
+      'rain=' + (sample.current ? sample.current.rain : 'N/A'));
   }
 
   return allResults;
@@ -148,32 +164,32 @@ async function getWeatherWithCache(bounds) {
 // --- Render weather heatmap layer ---
 const GRADIENTS = {
   rain: {
-    0.0: 'rgba(0,40,80,0)',
-    0.15: '#004488',
-    0.4: '#0077cc',
+    0.0: '#001122',
+    0.2: '#003366',
+    0.4: '#0066cc',
     0.7: '#00aaff',
-    1.0: '#00ddff',
+    1.0: '#00eeff',
   },
   humidity: {
-    0.0: 'rgba(0,40,30,0)',
-    0.2: '#005544',
-    0.5: '#008866',
-    0.75: '#00bb88',
+    0.0: '#001a11',
+    0.2: '#003322',
+    0.4: '#006644',
+    0.7: '#00cc88',
     1.0: '#00ffaa',
   },
   cloud_cover: {
-    0.0: 'rgba(30,30,30,0)',
-    0.2: '#2a2a3a',
+    0.0: '#111118',
+    0.2: '#222233',
     0.5: '#444466',
-    0.75: '#666688',
-    1.0: '#8888aa',
+    0.75: '#777799',
+    1.0: '#aaaacc',
   },
   wind: {
-    0.0: 'rgba(40,25,0,0)',
-    0.2: '#553300',
+    0.0: '#1a1100',
+    0.2: '#443300',
     0.5: '#cc6600',
-    0.75: '#ff8800',
-    1.0: '#ffcc00',
+    0.75: '#ff9900',
+    1.0: '#ffdd00',
   },
 };
 
@@ -195,31 +211,44 @@ function renderWeatherLayer(weatherPoints, metric) {
     weatherHeatLayer = null;
   }
 
-  if (!metric || !weatherPoints || !weatherPoints.length) return;
+  if (!metric || !weatherPoints || !weatherPoints.length) {
+    console.log('[weather] renderWeatherLayer: no metric or no points', metric, weatherPoints ? weatherPoints.length : 0);
+    return;
+  }
 
   var getValue = METRIC_MAP[metric];
   if (!getValue) return;
 
-  var points = weatherPoints
-    .map(function (p) {
-      var val = getValue(p);
-      return [p.latitude, p.longitude, val];
-    })
-    .filter(function (p) { return p[2] > 0.01; });
+  var points = [];
+  var maxVal = 0;
+  weatherPoints.forEach(function (p) {
+    var val = getValue(p);
+    if (val > maxVal) maxVal = val;
+    if (val > 0.005) {
+      points.push([p.latitude, p.longitude, val]);
+    }
+  });
 
-  if (!points.length) return;
+  console.log('[weather] metric=' + metric + ' points=' + points.length + '/' + weatherPoints.length + ' maxVal=' + maxVal.toFixed(3));
+
+  if (!points.length) {
+    console.log('[weather] No points above threshold for metric: ' + metric);
+    return;
+  }
 
   var zoom = map.getZoom();
   var radius = getWeatherRadiusForZoom(zoom);
 
   weatherHeatLayer = L.heatLayer(points, {
     radius: radius,
-    blur: Math.round(radius * 0.75),
+    blur: Math.round(radius * 0.7),
     maxZoom: 18,
     max: 1.0,
-    minOpacity: 0.15,
+    minOpacity: 0.35,
     gradient: GRADIENTS[metric],
   }).addTo(map);
+
+  console.log('[weather] Layer added: radius=' + radius + ' blur=' + Math.round(radius * 0.7) + ' max=1.0 minOpacity=0.35');
 }
 
 // --- Weather panel update ---
