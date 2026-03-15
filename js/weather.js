@@ -53,7 +53,6 @@ const WEATHER_CACHE_TTL = 10 * 60 * 1000; // 10 minutes
 let weatherCache = { data: null, ts: 0, bounds: null };
 
 // --- State ---
-let weatherHeatLayer = null;
 let activeMetric = null; // null = off, 'rain' | 'humidity' | 'cloud_cover' | 'wind'
 let weatherPanelEl = null;
 let lastWeatherData = null;
@@ -101,7 +100,7 @@ async function fetchWeatherGrid(bounds) {
     const url = 'https://api.open-meteo.com/v1/forecast'
       + '?latitude=' + latList
       + '&longitude=' + lngList
-      + '&current=precipitation,rain,relative_humidity_2m,weather_code,wind_speed_10m,cloud_cover'
+      + '&current=precipitation,rain,relative_humidity_2m,weather_code,wind_speed_10m,wind_direction_10m,cloud_cover'
       + '&timezone=auto';
 
     try {
@@ -161,94 +160,274 @@ async function getWeatherWithCache(bounds) {
   return fresh;
 }
 
-// --- Render weather heatmap layer ---
-const GRADIENTS = {
-  rain: {
-    0.0: '#001122',
-    0.2: '#003366',
-    0.4: '#0066cc',
-    0.7: '#00aaff',
-    1.0: '#00eeff',
-  },
-  humidity: {
-    0.0: '#001a11',
-    0.2: '#003322',
-    0.4: '#006644',
-    0.7: '#00cc88',
-    1.0: '#00ffaa',
-  },
-  cloud_cover: {
-    0.0: '#111118',
-    0.2: '#222233',
-    0.5: '#444466',
-    0.75: '#777799',
-    1.0: '#aaaacc',
-  },
-  wind: {
-    0.0: '#1a1100',
-    0.2: '#443300',
-    0.5: '#cc6600',
-    0.75: '#ff9900',
-    1.0: '#ffdd00',
-  },
-};
-
-const METRIC_MAP = {
-  rain:        function (p) { var v = (p.current ? (p.current.rain || p.current.precipitation) : 0) || 0; return Math.min(v / 10, 1); },
-  humidity:    function (p) { return ((p.current ? p.current.relative_humidity_2m : 0) || 0) / 100; },
-  cloud_cover: function (p) { return ((p.current ? p.current.cloud_cover : 0) || 0) / 100; },
-  wind:        function (p) { return Math.min(((p.current ? p.current.wind_speed_10m : 0) || 0) / 50, 1); },
-};
-
-function getWeatherRadiusForZoom(zoom) {
-  return Math.max(20, Math.min(80, zoom * 4));
+// --- Extract average weather values from grid ---
+function getAverageWeather(weatherPoints) {
+  if (!weatherPoints || !weatherPoints.length) return null;
+  var sum = { rain: 0, humidity: 0, cloud: 0, wind: 0, windDir: 0 };
+  weatherPoints.forEach(function (p) {
+    var c = p.current || {};
+    sum.rain += (c.rain || c.precipitation || 0);
+    sum.humidity += (c.relative_humidity_2m || 0);
+    sum.cloud += (c.cloud_cover || 0);
+    sum.wind += (c.wind_speed_10m || 0);
+    sum.windDir += (c.wind_direction_10m || 0);
+  });
+  var n = weatherPoints.length;
+  return {
+    rain: sum.rain / n,
+    humidity: sum.humidity / n,
+    cloud: sum.cloud / n,
+    wind: sum.wind / n,
+    windDir: sum.windDir / n,
+  };
 }
 
-function renderWeatherLayer(weatherPoints, metric) {
+// =================================================================
+// CANVAS WEATHER OVERLAY — animated, fullscreen, tied to map pane
+// =================================================================
+
+var weatherCanvas = null;
+var weatherCtx = null;
+var weatherAnimId = null;
+var particles = [];
+
+function ensureCanvas() {
+  if (weatherCanvas) return;
   var map = getMap();
-  if (weatherHeatLayer) {
-    map.removeLayer(weatherHeatLayer);
-    weatherHeatLayer = null;
+  weatherCanvas = document.createElement('canvas');
+  weatherCanvas.className = 'weather-canvas-overlay';
+  weatherCanvas.style.cssText =
+    'position:absolute;top:0;left:0;width:100%;height:100%;' +
+    'pointer-events:none;z-index:399;';
+  map.getContainer().appendChild(weatherCanvas);
+  weatherCtx = weatherCanvas.getContext('2d');
+  resizeCanvas();
+  window.addEventListener('resize', resizeCanvas);
+}
+
+function resizeCanvas() {
+  if (!weatherCanvas) return;
+  var container = getMap().getContainer();
+  weatherCanvas.width = container.clientWidth;
+  weatherCanvas.height = container.clientHeight;
+}
+
+function removeCanvas() {
+  if (weatherAnimId) { cancelAnimationFrame(weatherAnimId); weatherAnimId = null; }
+  if (weatherCanvas) { weatherCanvas.remove(); weatherCanvas = null; weatherCtx = null; }
+  particles = [];
+}
+
+// --- Rain: falling blue droplets ---
+function initRainParticles(intensity) {
+  var w = weatherCanvas.width;
+  var h = weatherCanvas.height;
+  // intensity 0-10mm → 50-400 particles
+  var count = Math.max(50, Math.min(400, Math.round(intensity * 40 + 50)));
+  particles = [];
+  for (var i = 0; i < count; i++) {
+    particles.push({
+      x: Math.random() * w,
+      y: Math.random() * h,
+      speed: 3 + Math.random() * 4 + intensity * 0.5,
+      length: 8 + Math.random() * 12 + intensity * 2,
+      opacity: 0.15 + Math.random() * 0.25,
+    });
   }
+}
 
-  if (!metric || !weatherPoints || !weatherPoints.length) {
-    console.log('[weather] renderWeatherLayer: no metric or no points', metric, weatherPoints ? weatherPoints.length : 0);
-    return;
+function drawRain() {
+  var w = weatherCanvas.width;
+  var h = weatherCanvas.height;
+  weatherCtx.clearRect(0, 0, w, h);
+  for (var i = 0; i < particles.length; i++) {
+    var p = particles[i];
+    weatherCtx.beginPath();
+    weatherCtx.moveTo(p.x, p.y);
+    weatherCtx.lineTo(p.x - 0.5, p.y + p.length);
+    weatherCtx.strokeStyle = 'rgba(100,180,255,' + p.opacity + ')';
+    weatherCtx.lineWidth = 1.2;
+    weatherCtx.stroke();
+    p.y += p.speed;
+    p.x -= 0.3;
+    if (p.y > h) { p.y = -p.length; p.x = Math.random() * w; }
   }
+  weatherAnimId = requestAnimationFrame(drawRain);
+}
 
-  var getValue = METRIC_MAP[metric];
-  if (!getValue) return;
+// --- Wind: flowing streaks in wind direction ---
+function initWindParticles(speed, direction) {
+  var w = weatherCanvas.width;
+  var h = weatherCanvas.height;
+  // speed 0-50 km/h → 30-200 particles
+  var count = Math.max(30, Math.min(200, Math.round(speed * 4 + 30)));
+  var rad = (direction || 0) * Math.PI / 180;
+  particles = [];
+  for (var i = 0; i < count; i++) {
+    particles.push({
+      x: Math.random() * w,
+      y: Math.random() * h,
+      speed: 1 + Math.random() * 2 + speed * 0.08,
+      dx: Math.sin(rad),
+      dy: -Math.cos(rad),
+      length: 10 + Math.random() * 20 + speed * 0.5,
+      opacity: 0.08 + Math.random() * 0.15,
+      life: Math.random(),
+    });
+  }
+}
 
-  var points = [];
-  var maxVal = 0;
-  weatherPoints.forEach(function (p) {
-    var val = getValue(p);
-    if (val > maxVal) maxVal = val;
-    if (val > 0.005) {
-      points.push([p.latitude, p.longitude, val]);
+function drawWind() {
+  var w = weatherCanvas.width;
+  var h = weatherCanvas.height;
+  weatherCtx.clearRect(0, 0, w, h);
+  for (var i = 0; i < particles.length; i++) {
+    var p = particles[i];
+    var endX = p.x + p.dx * p.length;
+    var endY = p.y + p.dy * p.length;
+    // Fade in/out based on life
+    var fade = Math.sin(p.life * Math.PI);
+    weatherCtx.beginPath();
+    weatherCtx.moveTo(p.x, p.y);
+    weatherCtx.lineTo(endX, endY);
+    weatherCtx.strokeStyle = 'rgba(255,200,100,' + (p.opacity * fade) + ')';
+    weatherCtx.lineWidth = 0.8;
+    weatherCtx.stroke();
+    p.x += p.dx * p.speed;
+    p.y += p.dy * p.speed;
+    p.life += 0.005 + Math.random() * 0.005;
+    if (p.life > 1 || p.x < -50 || p.x > w + 50 || p.y < -50 || p.y > h + 50) {
+      // Reset particle from upwind edge
+      p.life = 0;
+      if (Math.abs(p.dx) > Math.abs(p.dy)) {
+        p.x = p.dx > 0 ? -10 : w + 10;
+        p.y = Math.random() * h;
+      } else {
+        p.y = p.dy > 0 ? -10 : h + 10;
+        p.x = Math.random() * w;
+      }
     }
-  });
+  }
+  weatherAnimId = requestAnimationFrame(drawWind);
+}
 
-  console.log('[weather] metric=' + metric + ' points=' + points.length + '/' + weatherPoints.length + ' maxVal=' + maxVal.toFixed(3));
+// --- Cloud cover: drifting translucent blobs ---
+function initCloudParticles(coverPct) {
+  var w = weatherCanvas.width;
+  var h = weatherCanvas.height;
+  // coverPct 0-100 → 5-30 blobs
+  var count = Math.max(5, Math.min(30, Math.round(coverPct * 0.3 + 5)));
+  particles = [];
+  for (var i = 0; i < count; i++) {
+    particles.push({
+      x: Math.random() * (w + 200) - 100,
+      y: Math.random() * h,
+      radius: 60 + Math.random() * 120,
+      speed: 0.15 + Math.random() * 0.3,
+      opacity: 0.04 + (coverPct / 100) * 0.12,
+    });
+  }
+}
 
-  if (!points.length) {
-    console.log('[weather] No points above threshold for metric: ' + metric);
-    return;
+function drawClouds() {
+  var w = weatherCanvas.width;
+  var h = weatherCanvas.height;
+  weatherCtx.clearRect(0, 0, w, h);
+  for (var i = 0; i < particles.length; i++) {
+    var p = particles[i];
+    var grad = weatherCtx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.radius);
+    grad.addColorStop(0, 'rgba(180,180,200,' + p.opacity + ')');
+    grad.addColorStop(0.5, 'rgba(140,140,170,' + (p.opacity * 0.5) + ')');
+    grad.addColorStop(1, 'rgba(100,100,140,0)');
+    weatherCtx.fillStyle = grad;
+    weatherCtx.beginPath();
+    weatherCtx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+    weatherCtx.fill();
+    p.x += p.speed;
+    if (p.x - p.radius > w + 50) {
+      p.x = -p.radius - 50;
+      p.y = Math.random() * h;
+    }
+  }
+  weatherAnimId = requestAnimationFrame(drawClouds);
+}
+
+// --- Humidity: slow pulsing green-teal tint overlay ---
+var humidityPhase = 0;
+
+function drawHumidity(humidityPct) {
+  var w = weatherCanvas.width;
+  var h = weatherCanvas.height;
+  weatherCtx.clearRect(0, 0, w, h);
+  // Intensity based on humidity %
+  var base = (humidityPct / 100) * 0.18;
+  var pulse = Math.sin(humidityPhase) * 0.03;
+  var alpha = Math.max(0, base + pulse);
+  weatherCtx.fillStyle = 'rgba(0,220,140,' + alpha.toFixed(3) + ')';
+  weatherCtx.fillRect(0, 0, w, h);
+
+  // Add subtle noise texture with scattered dots
+  var dotCount = Math.round(humidityPct * 2);
+  for (var i = 0; i < dotCount; i++) {
+    var dx = (Math.sin(humidityPhase * 0.7 + i * 1.3) * 0.5 + 0.5) * w;
+    var dy = (Math.cos(humidityPhase * 0.5 + i * 0.9) * 0.5 + 0.5) * h;
+    weatherCtx.beginPath();
+    weatherCtx.arc(dx, dy, 1.5, 0, Math.PI * 2);
+    weatherCtx.fillStyle = 'rgba(0,255,170,' + (alpha * 0.8).toFixed(3) + ')';
+    weatherCtx.fill();
   }
 
-  var zoom = map.getZoom();
-  var radius = getWeatherRadiusForZoom(zoom);
+  humidityPhase += 0.015;
+  weatherAnimId = requestAnimationFrame(function () { drawHumidity(humidityPct); });
+}
 
-  weatherHeatLayer = L.heatLayer(points, {
-    radius: radius,
-    blur: Math.round(radius * 0.7),
-    maxZoom: 18,
-    max: 1.0,
-    minOpacity: 0.35,
-    gradient: GRADIENTS[metric],
-  }).addTo(map);
+// --- Main render dispatcher ---
+function renderWeatherLayer(weatherPoints, metric) {
+  // Remove any existing overlay
+  removeCanvas();
 
-  console.log('[weather] Layer added: radius=' + radius + ' blur=' + Math.round(radius * 0.7) + ' max=1.0 minOpacity=0.35');
+  if (!metric || !weatherPoints || !weatherPoints.length) return;
+
+  var avg = getAverageWeather(weatherPoints);
+  if (!avg) return;
+
+  ensureCanvas();
+  resizeCanvas();
+
+  switch (metric) {
+    case 'rain':
+      initRainParticles(avg.rain);
+      if (avg.rain < 0.01) {
+        // No rain — show a static "clear" indicator instead of empty canvas
+        weatherCtx.fillStyle = 'rgba(100,180,255,0.03)';
+        weatherCtx.fillRect(0, 0, weatherCanvas.width, weatherCanvas.height);
+        weatherCtx.font = '11px JetBrains Mono, monospace';
+        weatherCtx.fillStyle = 'rgba(100,180,255,0.3)';
+        weatherCtx.fillText('NO PRECIPITATION', 20, weatherCanvas.height - 20);
+        return;
+      }
+      drawRain();
+      break;
+    case 'humidity':
+      drawHumidity(avg.humidity);
+      break;
+    case 'cloud_cover':
+      initCloudParticles(avg.cloud);
+      if (avg.cloud < 1) {
+        weatherCtx.fillStyle = 'rgba(180,180,200,0.02)';
+        weatherCtx.fillRect(0, 0, weatherCanvas.width, weatherCanvas.height);
+        weatherCtx.font = '11px JetBrains Mono, monospace';
+        weatherCtx.fillStyle = 'rgba(180,180,200,0.3)';
+        weatherCtx.fillText('CLEAR SKY', 20, weatherCanvas.height - 20);
+        return;
+      }
+      drawClouds();
+      break;
+    case 'wind':
+      initWindParticles(avg.wind, avg.windDir);
+      drawWind();
+      break;
+  }
 }
 
 // --- Weather panel update ---
@@ -327,15 +506,13 @@ export async function forceRefreshWeather() {
   await refreshWeather();
 }
 
-// --- Set active metric (or null to disable heatmap) ---
+// --- Set active metric (or null to disable overlay) ---
 export function setWeatherMetric(metric) {
-  var map = getMap();
   activeMetric = metric;
 
-  // Manage zoom listener for dynamic radius
-  map.off('zoomend', onWeatherZoom);
-  if (metric) {
-    map.on('zoomend', onWeatherZoom);
+  if (!metric) {
+    removeCanvas();
+    return;
   }
 
   if (lastWeatherData) {
@@ -343,25 +520,11 @@ export function setWeatherMetric(metric) {
   }
 }
 
-function onWeatherZoom() {
-  if (!weatherHeatLayer || !activeMetric) return;
-  var zoom = getMap().getZoom();
-  weatherHeatLayer.setOptions({
-    radius: getWeatherRadiusForZoom(zoom),
-    blur: Math.round(getWeatherRadiusForZoom(zoom) * 0.75),
-  });
-}
-
 export function getActiveMetric() { return activeMetric; }
 
 // --- Cleanup ---
 export function removeWeatherLayer() {
-  var map = getMap();
-  map.off('zoomend', onWeatherZoom);
-  if (weatherHeatLayer) {
-    map.removeLayer(weatherHeatLayer);
-    weatherHeatLayer = null;
-  }
+  removeCanvas();
   activeMetric = null;
 }
 
