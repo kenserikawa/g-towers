@@ -216,23 +216,22 @@ body {
   text-align: right;
 }
 
-/* Logout button */
+/* Logout button (inside tile-switcher panel) */
 .logout-btn {
-  position: fixed;
-  top: 60px;
-  right: 12px;
-  z-index: 900;
-  background: var(--surface);
-  color: var(--text);
+  display: none;
+  width: calc(100% - 24px);
+  margin: 8px 12px 12px;
+  padding: 8px 14px;
+  background: transparent;
+  color: var(--muted);
   border: 1px solid var(--border);
-  padding: 6px 14px;
   font-family: var(--font);
   font-size: 0.7rem;
   font-weight: 700;
   letter-spacing: 0.1em;
   cursor: pointer;
-  display: none;
   text-transform: uppercase;
+  text-align: center;
 }
 .logout-btn:hover { border-color: var(--danger); color: var(--danger); }
 
@@ -1655,7 +1654,6 @@ body {
   .desktop-search-bar { display: none !important; }
   .tile-switcher-toggle { display: none !important; }
   .view-toggle-bar { display: none !important; }
-  .logout-btn { display: none !important; }
   .scan-btn { bottom: 46px !important; }
   .scan-status { bottom: 80px !important; }
 

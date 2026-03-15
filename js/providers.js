@@ -268,6 +268,19 @@ function buildSwitcherUI(map) {
   panel.appendChild(weatherSection);
   setWeatherPanelRef(weatherSection);
 
+  // Sign out button (bottom of panel)
+  var logoutDivider = document.createElement('div');
+  logoutDivider.className = 'tile-switcher-divider';
+  panel.appendChild(logoutDivider);
+
+  var logoutBtn = document.createElement('button');
+  logoutBtn.type = 'button';
+  logoutBtn.id = 'logoutBtn';
+  logoutBtn.className = 'logout-btn';
+  logoutBtn.textContent = '[ SIGN OUT ]';
+  logoutBtn.style.display = 'none';
+  panel.appendChild(logoutBtn);
+
   switcher.appendChild(panel);
 
   if (window.innerWidth >= 768) {
