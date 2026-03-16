@@ -94,6 +94,7 @@ export function rowToPin(row) {
     dispute_flag: row.dispute_flag || false,
     dispute_reason: row.dispute_reason || null,
     verified: row.verified || false,
+    share_enabled: row.share_enabled !== false,
     photos: photos,
   };
 }
@@ -308,6 +309,12 @@ export async function updateDisplayName(newName) {
   var { error } = await sb.from('profiles').update({ display_name: newName }).eq('id', uid);
   if (error) throw error;
   cachedProfile = null;
+}
+
+export async function getViewCount(pinId) {
+  var { data, error } = await sb.rpc('get_pin_view_count', { p_pin_id: pinId });
+  if (error) return 0;
+  return data || 0;
 }
 
 export function clearCachedProfile() { cachedProfile = null; }
