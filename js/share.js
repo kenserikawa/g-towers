@@ -264,8 +264,16 @@ function buildPinPanel(pin, comments, authors) {
     copyToClipboard(window.location.href);
   });
 
+  var svLink = document.createElement('a');
+  svLink.className = 'share-btn';
+  svLink.href = 'https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=' + pin.lat + ',' + pin.lng + '&fov=90&pitch=10';
+  svLink.target = '_blank';
+  svLink.rel = 'noopener noreferrer';
+  svLink.textContent = '> STREET VIEW [\u2197]';
+
   footer.appendChild(openBtn);
   footer.appendChild(copyBtn);
+  footer.appendChild(svLink);
   panel.appendChild(footer);
 
   return panel;

@@ -1032,6 +1032,22 @@ body {
   filter: drop-shadow(0 2px 4px rgba(0,0,0,0.6));
 }
 
+/* ---- Street View link in popup ---- */
+.popup-btn-sv {
+  display: block;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  font-family: var(--font);
+  font-size: 0.65rem;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  text-decoration: none;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.popup-btn-sv:hover { color: var(--accent); }
+
 /* ---- Toast notifications ---- */
 .toast-container {
   position: fixed;

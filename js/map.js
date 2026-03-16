@@ -506,6 +506,15 @@ export function buildPopupElement(pin, onEdit, onLightbox, onRefresh) {
     container.appendChild(shareBtn);
   }
 
+  // --- Street View link ---
+  var svLink = document.createElement('a');
+  svLink.className = 'popup-btn-sv';
+  svLink.href = 'https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=' + pin.lat + ',' + pin.lng + '&fov=90&pitch=10';
+  svLink.target = '_blank';
+  svLink.rel = 'noopener noreferrer';
+  svLink.textContent = '> STREET VIEW [\u2197]';
+  container.appendChild(svLink);
+
   return container;
 }
 
