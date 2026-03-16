@@ -268,6 +268,44 @@ function buildSwitcherUI(map) {
   panel.appendChild(weatherSection);
   setWeatherPanelRef(weatherSection);
 
+  // Divider — Share
+  var shareDivider = document.createElement('div');
+  shareDivider.className = 'tile-switcher-divider';
+  panel.appendChild(shareDivider);
+
+  // SHARE AREA button
+  var shareAreaBtn = document.createElement('button');
+  shareAreaBtn.type = 'button';
+  shareAreaBtn.className = 'geo-snap-btn';
+  shareAreaBtn.textContent = '> SHARE VISIBLE AREA';
+  shareAreaBtn.addEventListener('click', function () {
+    var bounds = map.getBounds();
+    var bbox = [
+      bounds.getSouth().toFixed(5),
+      bounds.getWest().toFixed(5),
+      bounds.getNorth().toFixed(5),
+      bounds.getEast().toFixed(5),
+    ].join(',');
+    var url = window.location.origin + '/share.html#/share/area?bbox=' + bbox;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(function () {
+        shareAreaBtn.textContent = '> LINK COPIED';
+        setTimeout(function () { shareAreaBtn.textContent = '> SHARE VISIBLE AREA'; }, 2000);
+      });
+    } else {
+      var ta = document.createElement('textarea');
+      ta.value = url;
+      ta.style.cssText = 'position:fixed;left:-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+      shareAreaBtn.textContent = '> LINK COPIED';
+      setTimeout(function () { shareAreaBtn.textContent = '> SHARE VISIBLE AREA'; }, 2000);
+    }
+  });
+  panel.appendChild(shareAreaBtn);
+
   // Sign out button (bottom of panel)
   var logoutDivider = document.createElement('div');
   logoutDivider.className = 'tile-switcher-divider';
