@@ -79,6 +79,7 @@ UI.btnMapView.addEventListener('click', function () {
   hideGraph();
   UI.btnMapView.classList.add('active');
   UI.btnGraphView.classList.remove('active');
+  UI.scanBtn.style.display = 'block';
 });
 
 UI.btnGraphView.addEventListener('click', function () {
@@ -86,6 +87,7 @@ UI.btnGraphView.addEventListener('click', function () {
   showGraph();
   UI.btnGraphView.classList.add('active');
   UI.btnMapView.classList.remove('active');
+  UI.scanBtn.style.display = 'none';
 });
 
 // --- Register Service Worker for photo caching (Layer 2) ---
@@ -128,7 +130,7 @@ UI.scanBtn.addEventListener('click', function () {
 
 // --- Map click → new pin (with drag guard) ---
 map.on('click', function (e) {
-  if (isDragging()) return;
+  if (isDragging() || isGraphVisible()) return;
   openModal(null, e.latlng.lat, e.latlng.lng);
 });
 
