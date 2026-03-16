@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>5G TOWER MAP // FIELD REPORT</title>
+
+<!-- Open Graph — static fallback -->
+<!-- TODO: Dynamic OG via Edge Function when deployed -->
+<meta property="og:title" content="5G Tower Map — Field Report">
+<meta property="og:description" content="Cell tower survey data — location, signal parameters, and field notes">
+<meta property="og:type" content="website">
+
+<meta http-equiv="Content-Security-Policy"
+  content="default-src 'self';
+    script-src 'self' 'unsafe-eval' https://cdn.jsdelivr.net;
+    style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com;
+    img-src 'self' data: blob: https://*.tile.openstreetmap.org https://*.basemaps.cartocdn.com https://*.supabase.co;
+    connect-src 'self' https://*.supabase.co;
+    font-src 'self' https://fonts.gstatic.com;">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
+<link rel="stylesheet" href="css/app.css" />
+
+<style>
+  /* Share page specific layout */
+  .share-container {
+    display: flex;
+    height: 100dvh;
+    width: 100vw;
+    overflow: hidden;
+  }
+  .share-map {
+    flex: 1;
+    min-width: 0;
+  }
+  .share-panel {
+    width: 340px;
+    background: var(--surface);
+    border-left: 1px solid var(--border);
+    overflow-y: auto;
+    padding: 16px;
+    font-size: 0.7rem;
+    display: flex;
+    flex-direction: column;
+  }
+  .share-header {
+    color: var(--accent);
+    font-weight: 700;
+    font-size: 0.8rem;
+    letter-spacing: 0.1em;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 12px;
+  }
+  .share-grid {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 2px 8px;
+    margin-bottom: 12px;
+  }
+  .share-label {
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    white-space: nowrap;
+  }
+  .share-value {
+    color: var(--text);
+  }
+  .share-badge {
+    display: inline-block;
+    padding: 2px 8px;
+    font-size: 0.6rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    border: 1px solid;
+  }
+  .share-badge-active { color: #00ff88; border-color: #00ff88; }
+  .share-badge-damaged { color: #ff3c3c; border-color: #ff3c3c; }
+  .share-badge-maintenance { color: #ffaa00; border-color: #ffaa00; }
+  .share-badge-unknown { color: #555; border-color: #555; }
+  .share-badge-verified { color: #00ff88; border-color: #00ff88; }
+  .share-badge-unverified { color: #555; border-color: #555; }
+  .share-photos {
+    margin: 12px 0;
+    border-top: 1px solid var(--border);
+    padding-top: 12px;
+  }
+  .share-photos img {
+    width: 100%;
+    max-height: 200px;
+    object-fit: cover;
+    margin-bottom: 6px;
+    cursor: default;
+  }
+  .share-comments {
+    border-top: 1px solid var(--border);
+    padding-top: 12px;
+    margin-top: 8px;
+  }
+  .share-comments-title {
+    color: var(--muted);
+    font-size: 0.65rem;
+    letter-spacing: 0.1em;
+    margin-bottom: 8px;
+  }
+  .share-comment {
+    margin-bottom: 8px;
+    line-height: 1.6;
+  }
+  .share-comment-author {
+    color: var(--accent);
+    font-size: 0.6rem;
+  }
+  .share-comment-date {
+    color: var(--muted);
+    font-size: 0.55rem;
+    margin-left: 6px;
+  }
+  .share-comment-body {
+    color: var(--text);
+    font-size: 0.65rem;
+  }
+  .share-footer {
+    margin-top: auto;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    gap: 8px;
+  }
+  .share-btn {
+    flex: 1;
+    padding: 8px 12px;
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    font-family: var(--font);
+    font-size: 0.65rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    cursor: pointer;
+    text-align: center;
+    text-transform: uppercase;
+  }
+  .share-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .share-error {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 100dvh;
+    color: var(--muted);
+    font-family: var(--font);
+    font-size: 0.8rem;
+    letter-spacing: 0.1em;
+    text-align: center;
+    padding: 20px;
+  }
+  .share-toast {
+    position: fixed;
+    bottom: 60px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--bg);
+    color: var(--accent);
+    border: 1px solid var(--accent);
+    font-family: var(--font);
+    font-size: 0.75rem;
+    padding: 8px 16px;
+    z-index: 9999;
+    pointer-events: none;
+  }
+  /* Quality bar */
+  .share-quality-bar {
+    display: inline-flex;
+    gap: 0;
+    margin-left: 4px;
+  }
+  .share-quality-bar span {
+    display: inline-block;
+    width: 6px;
+    height: 10px;
+    background: var(--border);
+  }
+  .share-quality-bar span.filled {
+    background: var(--accent);
+  }
+  /* Mobile: panel below map */
+  @media (max-width: 767px) {
+    .share-container { flex-direction: column; }
+    .share-map { height: 40vh; }
+    .share-panel { width: 100%; height: 60vh; }
+  }
+</style>
+</head>
+<body>
+
+<div id="shareApp"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="js/share.js"></script>
+</body>
+</html>
