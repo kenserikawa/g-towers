@@ -1035,18 +1035,21 @@ body {
 /* ---- Street View link in popup ---- */
 .popup-btn-sv {
   display: block;
-  margin-top: 10px;
-  padding-top: 8px;
+  width: 100%;
+  padding: 10px 14px;
   border-top: 1px solid var(--border);
+  background: none;
   font-family: var(--font);
-  font-size: 0.65rem;
-  letter-spacing: 0.08em;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
   color: var(--muted);
   text-decoration: none;
   text-transform: uppercase;
+  text-align: left;
   cursor: pointer;
 }
-.popup-btn-sv:hover { color: var(--accent); }
+.popup-btn-sv:hover { color: var(--accent); background: #1a1a1a; }
 
 /* ---- Toast notifications ---- */
 .toast-container {
@@ -2471,30 +2474,30 @@ body {
 
 /* ---- RSSI logging in popup ---- */
 .rssi-log-section {
-  margin-top: 8px;
   border-top: 1px solid var(--border);
-  padding-top: 6px;
 }
 
-/* Toggle — mirrors .comments-toggle / .signal-toggle */
+/* Toggle — matches .comments-toggle pattern */
 .rssi-log-toggle {
+  display: block;
+  width: 100%;
+  padding: 8px 14px;
   background: none;
   border: none;
   color: var(--accent);
   font-family: var(--font);
   font-size: 0.7rem;
   font-weight: 700;
-  cursor: pointer;
-  padding: 4px 0;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
-  width: 100%;
   text-align: left;
+  cursor: pointer;
 }
+.rssi-log-toggle:hover { color: var(--text); }
 
 .rssi-log-body {
   display: none;
-  padding: 8px 0 4px;
+  padding: 0 14px 10px;
 }
 .rssi-log-body.open {
   display: flex;
@@ -2502,7 +2505,7 @@ body {
   align-items: center;
 }
 
-/* Input — mirrors .auth-box input / modal input style */
+/* Input — matches popup input pattern */
 .rssi-log-input {
   flex: 1;
   background: var(--bg);
@@ -2519,7 +2522,7 @@ body {
 }
 .rssi-log-input::placeholder { color: var(--muted); }
 
-/* Button — mirrors .edit-btn / .suggestion-confirm */
+/* Button — matches popup button pattern */
 .rssi-log-btn {
   background: transparent;
   border: 1px solid var(--accent);
@@ -2530,9 +2533,8 @@ body {
   padding: 7px 10px;
   cursor: pointer;
   white-space: nowrap;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
-  transition: background 0.15s, color 0.15s;
 }
 .rssi-log-btn:hover {
   background: var(--accent);
