@@ -1,5 +1,5 @@
 import { DEFAULT_CENTER, DEFAULT_ZOOM, GEOLOCATED_ZOOM, PIN_STATUSES, FREQUENCY_BANDS } from './config.js';
-import { getCurrentUserId, fetchComments, postComment, deleteComment, flagDispute, resolveDispute, verifyPin as dbVerifyPin, getCachedProfile, sb, refreshPin } from './db.js';
+import { getCurrentUserId, fetchComments, postComment, deleteComment, flagDispute, resolveDispute, verifyPin as dbVerifyPin, getCachedProfile, sb, refreshPin, getViewCount } from './db.js';
 import { getUserLatLng, haversineDistance, formatDistance } from './geolocation.js';
 import { getSignalWeatherCorrelation, buildCorrelationElement, logMeasurementWithWeather } from './weather.js';
 
@@ -306,6 +306,17 @@ export function buildPopupElement(pin, onEdit, onLightbox, onRefresh) {
     editBtn.addEventListener('click', function () { onEdit(pin.id); });
     container.appendChild(editBtn);
 
+    // View count (owner only)
+    getViewCount(pin.id).then(function (count) {
+      if (count > 0) {
+        var viewRow = document.createElement('div');
+        viewRow.className = 'popup-views';
+        viewRow.textContent = 'SHARE VIEWS: ' + count;
+        viewRow.style.cssText = 'color:var(--muted);font-size:0.6rem;margin-top:4px;letter-spacing:0.08em;';
+        editBtn.parentNode.insertBefore(viewRow, editBtn);
+      }
+    });
+
     // Owner can resolve disputes
     if (pin.dispute_flag) {
       const resolveBtn = document.createElement('button');
@@ -467,6 +478,33 @@ export function buildPopupElement(pin, onEdit, onLightbox, onRefresh) {
       container.appendChild(verBtn);
     }
   });
+
+  // --- Share button ---
+  if (userId) {
+    var shareBtn = document.createElement('button');
+    shareBtn.className = 'edit-btn';
+    shareBtn.textContent = '> SHARE PIN';
+    shareBtn.addEventListener('click', function () {
+      var url = window.location.origin + '/share.html#/share/pin/' + pin.id;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(url).then(function () {
+          shareBtn.textContent = '> LINK COPIED';
+          setTimeout(function () { shareBtn.textContent = '> SHARE PIN'; }, 2000);
+        });
+      } else {
+        var ta = document.createElement('textarea');
+        ta.value = url;
+        ta.style.cssText = 'position:fixed;left:-9999px';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+        shareBtn.textContent = '> LINK COPIED';
+        setTimeout(function () { shareBtn.textContent = '> SHARE PIN'; }, 2000);
+      }
+    });
+    container.appendChild(shareBtn);
+  }
 
   return container;
 }
