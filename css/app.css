@@ -615,24 +615,7 @@ body {
   text-align: center;
 }
 
-/* ---- Marker states ---- */
-.marker-disputed {
-  border: 2px dashed #ff9900 !important;
-  border-radius: 0;
-  padding: 2px;
-  background: var(--bg);
-}
-.marker-verified {
-  position: relative;
-}
-.verified-check {
-  position: absolute;
-  bottom: -2px;
-  right: -6px;
-  font-size: 0.6rem;
-  color: var(--accent);
-  font-weight: 700;
-}
+/* ---- Marker states (SVG handles color/opacity — these are kept for any remaining DOM refs) ---- */
 
 /* ---- Popup badges ---- */
 .popup-badge {
@@ -1046,8 +1029,6 @@ body {
 
 /* ---- Custom marker ---- */
 .tower-marker {
-  font-size: 28px;
-  line-height: 1;
   filter: drop-shadow(0 2px 4px rgba(0,0,0,0.6));
 }
 
