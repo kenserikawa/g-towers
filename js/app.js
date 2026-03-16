@@ -266,12 +266,38 @@ function onViewportChange() {
 
 map.on('moveend', onViewportChange);
 
+// --- Inbound share link params ---
+function handleInboundParams() {
+  var params = new URLSearchParams(window.location.search);
+  var pinId = params.get('pin');
+  var bbox = params.get('bbox');
+
+  if (pinId) {
+    var cache = getPinsCache();
+    var pin = cache[pinId];
+    if (pin) {
+      var m = getMarkers();
+      map.flyTo([pin.lat, pin.lng], 17);
+      setTimeout(function () {
+        if (m[pinId]) m[pinId].openPopup();
+      }, 1300);
+    }
+    window.history.replaceState({}, '', window.location.pathname);
+  } else if (bbox) {
+    var parts = bbox.split(',').map(Number);
+    if (parts.length === 4) {
+      map.fitBounds([[parts[0], parts[1]], [parts[2], parts[3]]]);
+    }
+    window.history.replaceState({}, '', window.location.pathname);
+  }
+}
+
 // --- Auth flow ---
 initAuth(
   function onAuthenticated() {
     const cache = getPinsCache();
     Object.keys(cache).forEach(removePinFromCache);
-    loadAllPins();
+    loadAllPins().then(handleInboundParams);
     startRealtime();
     UI.scanBtn.style.display = 'block';
     UI.viewToggleBar.style.display = '';
