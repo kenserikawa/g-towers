@@ -286,7 +286,8 @@ function buildSwitcherUI(map) {
       bounds.getNorth().toFixed(5),
       bounds.getEast().toFixed(5),
     ].join(',');
-    var url = window.location.origin + '/share.html#/share/area?bbox=' + bbox;
+    // Relative to the current page, so it also works under a subpath (GitHub Pages)
+    var url = new URL('share.html#/share/area?bbox=' + bbox, window.location.href).href;
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(url).then(function () {
         shareAreaBtn.textContent = '> LINK COPIED';

@@ -1,7 +1,7 @@
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
 
-if (SUPABASE_URL.startsWith('YOUR_') || SUPABASE_ANON_KEY.startsWith('YOUR_')) {
-  throw new Error('Replace placeholder credentials in js/config.js before running.');
+if (!SUPABASE_URL || !SUPABASE_ANON_KEY || SUPABASE_URL.includes('your-project')) {
+  throw new Error('Missing Supabase credentials: copy js/env.example.js to js/env.js and fill it in.');
 }
 
 // Supabase client (anon key is safe when RLS is properly scoped)

@@ -485,7 +485,8 @@ export function buildPopupElement(pin, onEdit, onLightbox, onRefresh) {
     shareBtn.className = 'edit-btn';
     shareBtn.textContent = '> SHARE PIN';
     shareBtn.addEventListener('click', function () {
-      var url = window.location.origin + '/share.html#/share/pin/' + pin.id;
+      // Relative to the current page, so it also works under a subpath (GitHub Pages)
+      var url = new URL('share.html#/share/pin/' + pin.id, window.location.href).href;
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(url).then(function () {
           shareBtn.textContent = '> LINK COPIED';

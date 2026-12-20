@@ -1,6 +1,7 @@
-// --- Config (keep in sync with js/config.js) ---
-var SUPABASE_URL = 'https://vjcfqpjrxiupydlullil.supabase.co';
-var SUPABASE_ANON_KEY = 'sb_publishable_psSnwOOtaUcT6iWmnLIH4g_s723zfwq';
+// --- Config (credentials from js/env.js, loaded before this script) ---
+var ENV = window.G_TOWERS_ENV || {};
+var SUPABASE_URL = ENV.SUPABASE_URL || '';
+var SUPABASE_ANON_KEY = ENV.SUPABASE_ANON_KEY || '';
 
 var sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 var map = null;

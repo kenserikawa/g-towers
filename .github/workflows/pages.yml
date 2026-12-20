@@ -1,0 +1,59 @@
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # Only the static site is published: no SQL, docs or edge functions.
+      # js/env.js is generated here from repository settings
+      # (Settings → Secrets and variables → Actions). Its values are served
+      # to every visitor, so only browser-safe keys belong there.
+      - name: Build site
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+          OPENCELLID_API_KEY: ${{ secrets.OPENCELLID_API_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "::error::Missing repository variables SUPABASE_URL / SUPABASE_ANON_KEY"
+            exit 1
+          fi
+          mkdir _site
+          cp -r index.html share.html sw.js emf-worker.js css js _site/
+          rm -f _site/js/env.example.js
+          node -e '
+            const env = {
+              SUPABASE_URL: process.env.SUPABASE_URL,
+              SUPABASE_ANON_KEY: process.env.SUPABASE_ANON_KEY,
+              OPENCELLID_API_KEY: process.env.OPENCELLID_API_KEY || "",
+            };
+            process.stdout.write("window.G_TOWERS_ENV = " + JSON.stringify(env) + ";\n");
+          ' > _site/js/env.js
+
+      - uses: actions/configure-pages@v6
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+      - id: deployment
+        uses: actions/deploy-pages@v5

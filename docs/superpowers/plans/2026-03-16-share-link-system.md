@@ -371,8 +371,8 @@ Create `js/share.js` with the following content (extracted from inline to avoid 
 
 ```js
 // --- Config (keep in sync with js/config.js) ---
-var SUPABASE_URL = 'https://vjcfqpjrxiupydlullil.supabase.co';
-var SUPABASE_ANON_KEY = 'sb_publishable_psSnwOOtaUcT6iWmnLIH4g_s723zfwq';
+var SUPABASE_URL = 'https://your-project.supabase.co';
+var SUPABASE_ANON_KEY = 'sb_publishable_your-key-here';
 
 var sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 var map = null;
