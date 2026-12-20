@@ -4,49 +4,94 @@ import { snapToLocation, getGeoStatus, getUserLatLng } from './geolocation.js';
 import { togglePanel as toggleLeaderboard } from './leaderboard.js';
 import { buildWeatherPanelSection, setWeatherPanelRef, setWeatherMetric, forceRefreshWeather, refreshWeather } from './weather.js';
 
-// Tile provider registry — all free, no API keys required
+// Tile provider registry — all free, no API keys required.
+// CARTO basemaps now require an API key, so we use Esri's Canvas basemaps:
+// a base layer plus a transparent place-name ("Reference") layer on top.
+// Esri Canvas has no data past zoom 16; Leaflet upscales beyond that.
+const ESRI_CANVAS = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/';
+const ESRI_ATTRIBUTION = 'Tiles &copy; <a href="https://www.esri.com/">Esri</a> &mdash; Esri, HERE, Garmin, &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+
 const PROVIDERS = [
   {
-    id: 'carto-light',
+    id: 'light',
     label: 'Minimal',
-    url: 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a> &copy; <a href="https://carto.com/">CARTO</a>',
+    url: ESRI_CANVAS + 'World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+    labelsUrl: ESRI_CANVAS + 'World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
+    attribution: ESRI_ATTRIBUTION,
+    maxNativeZoom: 16,
     maxZoom: 20,
-    detectRetina: true,
   },
   {
-    id: 'carto-dark',
+    id: 'dark',
     label: 'Dark',
-    url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a> &copy; <a href="https://carto.com/">CARTO</a>',
+    url: ESRI_CANVAS + 'World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+    labelsUrl: ESRI_CANVAS + 'World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
+    attribution: ESRI_ATTRIBUTION,
+    maxNativeZoom: 16,
     maxZoom: 20,
-    detectRetina: true,
   },
 ];
 
+const DEFAULT_PROVIDER_ID = 'dark';
+// Choices saved before the switch away from CARTO
+const LEGACY_PROVIDER_IDS = { 'carto-light': 'light', 'carto-dark': 'dark' };
+
 const STORAGE_KEY = 'g-towers-tile-provider';
 let currentBaseLayer = null;
+let currentLabelsLayer = null;
+
+function getSavedProviderId() {
+  const saved = localStorage.getItem(STORAGE_KEY);
+  const id = LEGACY_PROVIDER_IDS[saved] || saved;
+  const exists = PROVIDERS.some(function (p) { return p.id === id; });
+  return exists ? id : DEFAULT_PROVIDER_ID;
+}
+
+// Place names sit above base tiles (and other tile overlays such as rain),
+// but below vector overlays (400) and markers (600). Clicks pass through.
+function getLabelsPane(map) {
+  if (!map.getPane('labels')) {
+    const pane = map.createPane('labels');
+    pane.style.zIndex = 250;
+    pane.style.pointerEvents = 'none';
+  }
+  return 'labels';
+}
 
 function setProvider(map, providerId) {
-  const provider = PROVIDERS.find(function (p) { return p.id === providerId; }) || PROVIDERS[0];
+  const provider = PROVIDERS.find(function (p) { return p.id === providerId; })
+    || PROVIDERS.find(function (p) { return p.id === DEFAULT_PROVIDER_ID; });
 
   if (currentBaseLayer) {
     map.removeLayer(currentBaseLayer);
+  }
+  if (currentLabelsLayer) {
+    map.removeLayer(currentLabelsLayer);
+    currentLabelsLayer = null;
   }
 
   currentBaseLayer = L.tileLayer(provider.url, {
     attribution: provider.attribution,
     maxZoom: provider.maxZoom,
-    detectRetina: provider.detectRetina || false,
+    maxNativeZoom: provider.maxNativeZoom,
   });
   currentBaseLayer.addTo(map);
   currentBaseLayer.bringToBack();
+
+  if (provider.labelsUrl) {
+    currentLabelsLayer = L.tileLayer(provider.labelsUrl, {
+      pane: getLabelsPane(map),
+      maxZoom: provider.maxZoom,
+      maxNativeZoom: provider.maxNativeZoom,
+    });
+    currentLabelsLayer.addTo(map);
+  }
 
   localStorage.setItem(STORAGE_KEY, provider.id);
 }
 
 function buildSwitcherUI(map) {
-  const saved = localStorage.getItem(STORAGE_KEY) || 'carto-dark';
+  const saved = getSavedProviderId();
   const optionEls = [];
 
   // Container
@@ -337,8 +382,7 @@ function buildSwitcherUI(map) {
 let switcherEl = null;
 
 export function initTileSwitcher(map) {
-  const saved = localStorage.getItem(STORAGE_KEY) || 'carto-dark';
-  setProvider(map, saved);
+  setProvider(map, getSavedProviderId());
   buildSwitcherUI(map);
 }
 

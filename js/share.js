@@ -95,9 +95,20 @@ function renderError(msg) {
 // --- Init map ---
 function initShareMap(containerId) {
   map = L.map(containerId, { zoomControl: true, maxZoom: 20 });
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-    attribution: '&copy; OSM &copy; CARTO',
+  // Same Esri dark basemap as the main map (see providers.js): base + place names
+  var esri = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/';
+  L.tileLayer(esri + 'World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+    attribution: 'Tiles &copy; Esri &mdash; Esri, HERE, Garmin, &copy; OpenStreetMap contributors',
     maxZoom: 20,
+    maxNativeZoom: 16,
+  }).addTo(map);
+  var labelsPane = map.createPane('labels');
+  labelsPane.style.zIndex = 250;
+  labelsPane.style.pointerEvents = 'none';
+  L.tileLayer(esri + 'World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', {
+    pane: 'labels',
+    maxZoom: 20,
+    maxNativeZoom: 16,
   }).addTo(map);
   return map;
 }
