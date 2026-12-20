@@ -49,15 +49,30 @@ create policy "Owner delete pins"
   on pins for delete
   using (auth.uid() = created_by);
 
--- Pin photos: authenticated can read; authenticated can insert;
--- uploader or pin owner can delete (see supabase-photo-delete-policy.sql)
+-- Pin photos: authenticated can read; only the pin owner can add
+-- (see supabase-photo-upload-policy.sql); uploader or pin owner can delete
+-- (see supabase-photo-delete-policy.sql)
 create policy "Authenticated read pin_photos"
   on pin_photos for select
   using (auth.uid() is not null);
 
-create policy "Authenticated insert pin_photos"
+create policy "Pin owner insert pin_photos"
   on pin_photos for insert
-  with check (auth.uid() is not null);
+  to authenticated
+  with check (
+    created_by = (select auth.uid())
+    and exists (
+      select 1 from pins p
+      where p.id = pin_photos.pin_id
+        and p.created_by = (select auth.uid())
+    )
+    and pin_photos.storage_path like pin_photos.pin_id::text || '/%'
+    and exists (
+      select 1 from storage.objects o
+      where o.bucket_id = 'pin-photos'
+        and o.name = pin_photos.storage_path
+    )
+  );
 
 create policy "Owner delete pin_photos"
   on pin_photos for delete
@@ -88,17 +103,22 @@ exception when undefined_column then
   raise notice 'file_size_limit/allowed_mime_types not supported on this Supabase version';
 end $$;
 
--- 5. Storage policies — public read, auth required to upload,
+-- 5. Storage policies — public read, only the pin owner can upload,
 --    uploader or pin owner can delete (files live at '<pin_id>/...')
 create policy "Public read pin photos"
   on storage.objects for select
   using (bucket_id = 'pin-photos');
 
-create policy "Authenticated upload pin photos"
+create policy "Pin owner upload pin photos"
   on storage.objects for insert
+  to authenticated
   with check (
     bucket_id = 'pin-photos'
-    and auth.uid() is not null
+    and exists (
+      select 1 from public.pins p
+      where p.id::text = (storage.foldername(name))[1]
+        and p.created_by = (select auth.uid())
+    )
   );
 
 create policy "Owner delete pin photos"

@@ -59,11 +59,18 @@ drop policy if exists "Public delete pin_photos" on pin_photos;
 -- Pin photos: drop new-style policies too
 drop policy if exists "Authenticated read pin_photos" on pin_photos;
 drop policy if exists "Authenticated insert pin_photos" on pin_photos;
+drop policy if exists "Pin owner insert pin_photos" on pin_photos;
 drop policy if exists "Owner delete pin_photos" on pin_photos;
 
 -- Pin photos: create new restricted policies
 create policy "Authenticated read pin_photos" on pin_photos for select using (auth.uid() is not null);
-create policy "Authenticated insert pin_photos" on pin_photos for insert with check (auth.uid() is not null);
+-- Only the pin owner can add, with a file already in the pin's folder (see supabase-photo-upload-policy.sql)
+create policy "Pin owner insert pin_photos" on pin_photos for insert to authenticated with check (
+  created_by = (select auth.uid())
+  and exists (select 1 from pins p where p.id = pin_photos.pin_id and p.created_by = (select auth.uid()))
+  and pin_photos.storage_path like pin_photos.pin_id::text || '/%'
+  and exists (select 1 from storage.objects o where o.bucket_id = 'pin-photos' and o.name = pin_photos.storage_path)
+);
 -- Uploader or pin owner can delete (see supabase-photo-delete-policy.sql)
 create policy "Owner delete pin_photos" on pin_photos for delete to authenticated using (
   created_by = (select auth.uid())
@@ -90,11 +97,16 @@ drop policy if exists "Public upload pin photos" on storage.objects;
 drop policy if exists "Public read pin photos" on storage.objects;
 drop policy if exists "Public delete pin photos" on storage.objects;
 drop policy if exists "Authenticated upload pin photos" on storage.objects;
+drop policy if exists "Pin owner upload pin photos" on storage.objects;
 drop policy if exists "Authenticated delete pin photos" on storage.objects;
 drop policy if exists "Owner delete pin photos" on storage.objects;
 
 create policy "Public read pin photos" on storage.objects for select using (bucket_id = 'pin-photos');
-create policy "Authenticated upload pin photos" on storage.objects for insert with check (bucket_id = 'pin-photos' and auth.uid() is not null);
+-- Only the pin owner can upload, into '<pin_id>/...' (see supabase-photo-upload-policy.sql)
+create policy "Pin owner upload pin photos" on storage.objects for insert to authenticated with check (
+  bucket_id = 'pin-photos'
+  and exists (select 1 from public.pins p where p.id::text = (storage.foldername(name))[1] and p.created_by = (select auth.uid()))
+);
 -- Uploader or pin owner can delete; files live at '<pin_id>/...' (see supabase-photo-delete-policy.sql)
 create policy "Owner delete pin photos" on storage.objects for delete to authenticated using (
   bucket_id = 'pin-photos'
