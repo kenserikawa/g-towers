@@ -39,6 +39,9 @@ create policy "Pin owner upload pin photos"
 -- 2. pin_photos rows
 drop policy if exists "Public insert pin_photos" on public.pin_photos;
 drop policy if exists "Authenticated insert pin_photos" on public.pin_photos;
+-- Found on the live DB but not in any script of this repo (role public):
+-- it would OR in and keep inserts open, so it goes too.
+drop policy if exists "Owner insert pin_photos" on public.pin_photos;
 drop policy if exists "Pin owner insert pin_photos" on public.pin_photos;
 
 create policy "Pin owner insert pin_photos"

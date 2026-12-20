@@ -59,6 +59,7 @@ drop policy if exists "Public delete pin_photos" on pin_photos;
 -- Pin photos: drop new-style policies too
 drop policy if exists "Authenticated read pin_photos" on pin_photos;
 drop policy if exists "Authenticated insert pin_photos" on pin_photos;
+drop policy if exists "Owner insert pin_photos" on pin_photos;
 drop policy if exists "Pin owner insert pin_photos" on pin_photos;
 drop policy if exists "Owner delete pin_photos" on pin_photos;
 
