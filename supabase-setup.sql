@@ -1,0 +1,103 @@
+-- =============================================================
+-- 5G Tower Survey — Supabase Schema (Hardened)
+-- Run in: Dashboard → SQL Editor → New query
+--
+-- IMPORTANT: If you already have the old tables, run
+-- supabase-migrate.sql instead.
+-- =============================================================
+
+-- 1. Pins table with CHECK constraints and ownership
+create table if not exists pins (
+  id uuid default gen_random_uuid() primary key,
+  name text not null constraint chk_name_length check (char_length(name) between 1 and 255),
+  status text not null default 'Unknown'
+    constraint chk_status check (status in ('Active', 'Damaged', 'Under Maintenance', 'Unknown')),
+  notes text default '' constraint chk_notes_length check (char_length(notes) <= 2000),
+  lat double precision not null constraint chk_lat check (lat between -90 and 90),
+  lng double precision not null constraint chk_lng check (lng between -180 and 180),
+  created_by uuid references auth.users(id) default auth.uid(),
+  created_at timestamptz default now()
+);
+
+-- 2. Pin photos table
+create table if not exists pin_photos (
+  id uuid default gen_random_uuid() primary key,
+  pin_id uuid references pins(id) on delete cascade not null,
+  storage_path text not null,
+  created_by uuid references auth.users(id) default auth.uid(),
+  created_at timestamptz default now()
+);
+
+-- 3. Row Level Security — locked down to authenticated users
+alter table pins enable row level security;
+alter table pin_photos enable row level security;
+
+-- Pins: anyone authenticated can read; only owner can write/delete
+create policy "Authenticated read pins"
+  on pins for select
+  using (auth.uid() is not null);
+
+create policy "Owner insert pins"
+  on pins for insert
+  with check (auth.uid() is not null);
+
+create policy "Owner update pins"
+  on pins for update
+  using (auth.uid() = created_by);
+
+create policy "Owner delete pins"
+  on pins for delete
+  using (auth.uid() = created_by);
+
+-- Pin photos: authenticated can read; authenticated can insert; owner can delete
+create policy "Authenticated read pin_photos"
+  on pin_photos for select
+  using (auth.uid() is not null);
+
+create policy "Authenticated insert pin_photos"
+  on pin_photos for insert
+  with check (auth.uid() is not null);
+
+create policy "Owner delete pin_photos"
+  on pin_photos for delete
+  using (auth.uid() = created_by);
+
+-- 4. Storage bucket — public reads, restricted uploads
+-- Create bucket with basic settings (compatible with all Supabase versions)
+insert into storage.buckets (id, name, public)
+values ('pin-photos', 'pin-photos', true)
+on conflict (id) do nothing;
+
+-- Try to set size/mime limits (ignore error if columns don't exist)
+do $$
+begin
+  update storage.buckets
+  set file_size_limit = 5242880,
+      allowed_mime_types = array['image/jpeg', 'image/png', 'image/webp']
+  where id = 'pin-photos';
+exception when undefined_column then
+  raise notice 'file_size_limit/allowed_mime_types not supported on this Supabase version';
+end $$;
+
+-- 5. Storage policies — auth required for upload/delete, public read
+create policy "Public read pin photos"
+  on storage.objects for select
+  using (bucket_id = 'pin-photos');
+
+create policy "Authenticated upload pin photos"
+  on storage.objects for insert
+  with check (
+    bucket_id = 'pin-photos'
+    and auth.uid() is not null
+  );
+
+create policy "Authenticated delete pin photos"
+  on storage.objects for delete
+  using (
+    bucket_id = 'pin-photos'
+    and auth.uid() is not null
+  );
+
+-- 6. Enable realtime (only for authenticated via RLS)
+alter publication supabase_realtime add table pins;
+alter publication supabase_realtime add table pin_photos;
