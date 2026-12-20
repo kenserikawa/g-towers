@@ -103,17 +103,18 @@ drop policy if exists "Authenticated delete pin photos" on storage.objects;
 drop policy if exists "Owner delete pin photos" on storage.objects;
 
 create policy "Public read pin photos" on storage.objects for select using (bucket_id = 'pin-photos');
+-- Photo policies below: objects.name, not name, because inside the pins subquery a bare "name" is pins.name (the tower name)
 -- Only the pin owner can upload, into '<pin_id>/...' (see supabase-photo-upload-policy.sql)
 create policy "Pin owner upload pin photos" on storage.objects for insert to authenticated with check (
   bucket_id = 'pin-photos'
-  and exists (select 1 from public.pins p where p.id::text = (storage.foldername(name))[1] and p.created_by = (select auth.uid()))
+  and exists (select 1 from public.pins p where p.id::text = (storage.foldername(objects.name))[1] and p.created_by = (select auth.uid()))
 );
 -- Uploader or pin owner can delete; files live at '<pin_id>/...' (see supabase-photo-delete-policy.sql)
 create policy "Owner delete pin photos" on storage.objects for delete to authenticated using (
   bucket_id = 'pin-photos'
   and (
     owner_id = (select auth.uid())::text
-    or exists (select 1 from public.pins p where p.id::text = (storage.foldername(name))[1] and p.created_by = (select auth.uid()))
+    or exists (select 1 from public.pins p where p.id::text = (storage.foldername(objects.name))[1] and p.created_by = (select auth.uid()))
   )
 );
 

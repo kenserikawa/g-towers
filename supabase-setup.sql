@@ -115,8 +115,9 @@ create policy "Pin owner upload pin photos"
   with check (
     bucket_id = 'pin-photos'
     and exists (
+      -- objects.name, not name: inside this subquery a bare "name" is pins.name (the tower name)
       select 1 from public.pins p
-      where p.id::text = (storage.foldername(name))[1]
+      where p.id::text = (storage.foldername(objects.name))[1]
         and p.created_by = (select auth.uid())
     )
   );
@@ -129,8 +130,9 @@ create policy "Owner delete pin photos"
     and (
       owner_id = (select auth.uid())::text
       or exists (
+        -- objects.name, not name: inside this subquery a bare "name" is pins.name (the tower name)
         select 1 from public.pins p
-        where p.id::text = (storage.foldername(name))[1]
+        where p.id::text = (storage.foldername(objects.name))[1]
           and p.created_by = (select auth.uid())
       )
     )
