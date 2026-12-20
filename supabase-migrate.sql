@@ -64,7 +64,11 @@ drop policy if exists "Owner delete pin_photos" on pin_photos;
 -- Pin photos: create new restricted policies
 create policy "Authenticated read pin_photos" on pin_photos for select using (auth.uid() is not null);
 create policy "Authenticated insert pin_photos" on pin_photos for insert with check (auth.uid() is not null);
-create policy "Owner delete pin_photos" on pin_photos for delete using (auth.uid() = created_by);
+-- Uploader or pin owner can delete (see supabase-photo-delete-policy.sql)
+create policy "Owner delete pin_photos" on pin_photos for delete to authenticated using (
+  created_by = (select auth.uid())
+  or exists (select 1 from pins p where p.id = pin_photos.pin_id and p.created_by = (select auth.uid()))
+);
 
 -- 5. Storage bucket — ensure it exists
 insert into storage.buckets (id, name, public)
@@ -91,7 +95,14 @@ drop policy if exists "Owner delete pin photos" on storage.objects;
 
 create policy "Public read pin photos" on storage.objects for select using (bucket_id = 'pin-photos');
 create policy "Authenticated upload pin photos" on storage.objects for insert with check (bucket_id = 'pin-photos' and auth.uid() is not null);
-create policy "Authenticated delete pin photos" on storage.objects for delete using (bucket_id = 'pin-photos' and auth.uid() is not null);
+-- Uploader or pin owner can delete; files live at '<pin_id>/...' (see supabase-photo-delete-policy.sql)
+create policy "Owner delete pin photos" on storage.objects for delete to authenticated using (
+  bucket_id = 'pin-photos'
+  and (
+    owner_id = (select auth.uid())::text
+    or exists (select 1 from public.pins p where p.id::text = (storage.foldername(name))[1] and p.created_by = (select auth.uid()))
+  )
+);
 
 -- 7. Enable realtime (safe to re-run — will error silently if already added)
 do $$ begin alter publication supabase_realtime add table pins; exception when duplicate_object then null; end $$;

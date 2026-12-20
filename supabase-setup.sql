@@ -49,7 +49,8 @@ create policy "Owner delete pins"
   on pins for delete
   using (auth.uid() = created_by);
 
--- Pin photos: authenticated can read; authenticated can insert; owner can delete
+-- Pin photos: authenticated can read; authenticated can insert;
+-- uploader or pin owner can delete (see supabase-photo-delete-policy.sql)
 create policy "Authenticated read pin_photos"
   on pin_photos for select
   using (auth.uid() is not null);
@@ -60,7 +61,15 @@ create policy "Authenticated insert pin_photos"
 
 create policy "Owner delete pin_photos"
   on pin_photos for delete
-  using (auth.uid() = created_by);
+  to authenticated
+  using (
+    created_by = (select auth.uid())
+    or exists (
+      select 1 from pins p
+      where p.id = pin_photos.pin_id
+        and p.created_by = (select auth.uid())
+    )
+  );
 
 -- 4. Storage bucket — public reads, restricted uploads
 -- Create bucket with basic settings (compatible with all Supabase versions)
@@ -79,7 +88,8 @@ exception when undefined_column then
   raise notice 'file_size_limit/allowed_mime_types not supported on this Supabase version';
 end $$;
 
--- 5. Storage policies — auth required for upload/delete, public read
+-- 5. Storage policies — public read, auth required to upload,
+--    uploader or pin owner can delete (files live at '<pin_id>/...')
 create policy "Public read pin photos"
   on storage.objects for select
   using (bucket_id = 'pin-photos');
@@ -91,11 +101,19 @@ create policy "Authenticated upload pin photos"
     and auth.uid() is not null
   );
 
-create policy "Authenticated delete pin photos"
+create policy "Owner delete pin photos"
   on storage.objects for delete
+  to authenticated
   using (
     bucket_id = 'pin-photos'
-    and auth.uid() is not null
+    and (
+      owner_id = (select auth.uid())::text
+      or exists (
+        select 1 from public.pins p
+        where p.id::text = (storage.foldername(name))[1]
+          and p.created_by = (select auth.uid())
+      )
+    )
   );
 
 -- 6. Enable realtime (only for authenticated via RLS)
