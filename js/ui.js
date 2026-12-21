@@ -121,7 +121,7 @@ UI.confirmNo.addEventListener('click', function () {
 
 // --- Loading banner ---
 export function showLoading(msg) {
-  UI.loadingBanner.textContent = msg || 'Loading...';
+  UI.loadingBanner.textContent = msg || 'Loading…';
   UI.loadingBanner.classList.add('active');
 }
 

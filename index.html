@@ -2,367 +2,445 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Tower Survey</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📡</text></svg>">
+<meta name="description" content="A map of cell towers, built by the people who walk past them.">
+<meta name="theme-color" content="#0A0F1C">
+<meta name="color-scheme" content="dark">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Towers">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 
-<!-- CSP: restrict scripts to self + known CDNs -->
+<!-- CSP: scripts only from this site and the pinned CDN files; the map engine
+     builds its worker from a blob. No eval anywhere. -->
 <meta http-equiv="Content-Security-Policy"
   content="default-src 'self';
-    script-src 'self' 'unsafe-eval' https://cdn.jsdelivr.net;
+    script-src 'self' https://cdn.jsdelivr.net;
     style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com;
-    img-src 'self' data: blob: https://*.tile.openstreetmap.org https://server.arcgisonline.com https://*.supabase.co;
-    connect-src 'self' https://*.supabase.co wss://*.supabase.co https://cdn.jsdelivr.net https://opencellid.org https://www.opencellid.org https://overpass-api.de https://nominatim.openstreetmap.org https://api.open-meteo.com;
+    img-src 'self' data: blob: https://*.supabase.co https://tiles.openfreemap.org;
+    connect-src 'self' https://*.supabase.co wss://*.supabase.co https://tiles.openfreemap.org https://opencellid.org https://www.opencellid.org https://overpass-api.de https://nominatim.openstreetmap.org https://api.open-meteo.com;
     font-src 'self' https://fonts.gstatic.com;
-    worker-src 'self';
+    worker-src 'self' blob:;
+    child-src 'self' blob:;
+    base-uri 'self';
+    form-action 'self';
+    object-src 'none';
     upgrade-insecure-requests;">
 
+<link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
-<link rel="stylesheet" href="css/app.css" />
+<link href="https://fonts.googleapis.com/css2?family=Sofia+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" crossorigin="anonymous">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.css" crossorigin="anonymous">
+<link rel="stylesheet" href="css/tower.css">
 </head>
 <body>
 
-<!-- Desktop search bar (hidden on mobile) -->
-<div class="desktop-search-bar" id="desktopSearchBar">
-  <button type="button" class="mobile-menu-btn desktop-menu-btn" id="desktopMenuBtn" aria-label="Menu">&#x2630;</button>
+<!-- Map -->
+<div id="map" aria-label="Map of cell towers"></div>
+
+<!-- Top bar, desktop -->
+<header class="top-bar desktop-search-bar" id="desktopSearchBar">
+  <div class="brand" aria-hidden="true">
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M12 6 L6 22 M12 6 L18 22 M8.6 15 H15.4 M7.2 19 H16.8"/><circle cx="12" cy="4.2" r="1.7" fill="#FFB224" stroke="none"/><path d="M7.5 3.2 Q5.6 5 5.6 7.6 M16.5 3.2 Q18.4 5 18.4 7.6" opacity=".7"/></svg>
+    <span>Tower Survey</span>
+  </div>
   <div class="city-search-wrap">
-    <input type="text" id="citySearch" class="city-search" placeholder="> SEARCH CITY..." autocomplete="off" spellcheck="false">
+    <input type="search" id="citySearch" class="city-search" placeholder="Search a place" aria-label="Search a place" autocomplete="off" spellcheck="false" enterkeyhint="search">
     <div class="city-dropdown" id="cityDropdown"></div>
   </div>
-  <button type="button" class="mobile-snap-btn desktop-snap-btn" id="desktopSnapBtn" aria-label="My location" style="display:none">&#x1F4CD;</button>
-</div>
+  <div class="view-toggle-bar" id="viewToggleBar" role="group" aria-label="View">
+    <button type="button" class="view-toggle-btn active" id="btnMapView" aria-pressed="true">Map</button>
+    <button type="button" class="view-toggle-btn" id="btnGraphView" aria-pressed="false">Network</button>
+  </div>
+  <div class="top-actions">
+    <button type="button" class="bar-btn" id="desktopSnapBtn" hidden>
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/></svg>
+      <span>My location</span>
+    </button>
+    <button type="button" class="bar-btn signed-in-only" id="rankBtn">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V11M12 21V4M19 21v-7"/></svg>
+      <span>Ranking</span>
+    </button>
+    <button type="button" class="bar-btn" id="desktopMenuBtn" aria-expanded="false">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5 3.5 8 12 12.5 20.5 8Z"/><path d="M3.5 12 12 16.5 20.5 12M3.5 16 12 20.5 20.5 16" stroke-linecap="round"/></svg>
+      <span>Layers</span>
+    </button>
+  </div>
+</header>
 
-<!-- Mobile top bar (hidden on desktop) -->
-<div class="mobile-top-bar" id="mobileTopBar">
-  <button type="button" class="mobile-menu-btn" id="mobileMenuBtn" aria-label="Menu">&#x2630;</button>
+<!-- Top bar, mobile -->
+<header class="mobile-top-bar" id="mobileTopBar">
   <div class="city-search-wrap mobile-search-wrap">
-    <input type="text" id="citySearchMobile" class="city-search" placeholder="> SEARCH CITY..." autocomplete="off" spellcheck="false">
+    <input type="search" id="citySearchMobile" class="city-search" placeholder="Search a place" aria-label="Search a place" autocomplete="off" spellcheck="false" enterkeyhint="search">
     <div class="city-dropdown" id="cityDropdownMobile"></div>
   </div>
-  <button type="button" class="mobile-snap-btn" id="mobileSnapBtn" aria-label="My location" style="display:none">&#x1F4CD;</button>
+</header>
+
+<!-- Map controls that float over the map -->
+<div class="map-tools" id="mapTools">
+  <button type="button" class="tool-btn" id="tiltBtn" aria-pressed="true" aria-label="Switch between 3D and flat view">3D</button>
+  <button type="button" class="tool-btn mobile-only" id="mobileSnapBtn" aria-label="Go to my location" hidden>
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/></svg>
+  </button>
 </div>
 
-<!-- View toggle bar -->
-<div class="view-toggle-bar" id="viewToggleBar" style="display:none">
-  <button class="view-toggle-btn active" id="btnMapView">> MAP VIEW</button>
-  <button class="view-toggle-btn" id="btnGraphView">> GRAPH VIEW</button>
+<!-- Primary actions, desktop -->
+<div class="action-dock signed-in-only" id="actionDock">
+  <button type="button" class="btn btn-primary dock-btn" id="addTowerBtn">
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+    Add tower
+  </button>
+  <button type="button" class="btn dock-btn scan-btn" id="scanBtn">Scan this area</button>
+</div>
+<div class="scan-status" id="scanStatus" role="status" aria-live="polite"></div>
+
+<!-- Placing a new tower -->
+<div class="add-crosshair" id="addCrosshair" aria-hidden="true">
+  <svg viewBox="0 0 40 52" width="40" height="52" fill="none"><path d="M20 50 C20 50 4 31 4 19 A16 16 0 0 1 36 19 C36 31 20 50 20 50Z" fill="#E8EEF9" stroke="#0A0F1C" stroke-width="2"/><circle cx="20" cy="19" r="5.5" fill="#0A0F1C"/></svg>
+</div>
+<div class="add-bar" id="addBar" role="region" aria-label="Place the new tower" hidden>
+  <p id="addBarText">Move the map until the marker sits on the tower.</p>
+  <div class="add-bar-actions">
+    <button type="button" class="btn btn-primary" id="addPlaceBtn">Place tower here</button>
+    <button type="button" class="btn" id="addHereBtn" hidden>Use my location</button>
+    <button type="button" class="btn btn-quiet" id="addCancelBtn">Cancel</button>
+  </div>
 </div>
 
-<!-- Map -->
-<div id="map"></div>
+<!-- Bottom navigation, mobile -->
+<nav class="bottom-nav" id="bottomNav" aria-label="Main">
+  <button type="button" class="nav-btn signed-in-only" id="navScan">
+    <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><circle cx="12" cy="12" r="3"/></svg>
+    <span>Scan</span>
+  </button>
+  <button type="button" class="nav-btn nav-btn-primary signed-in-only" id="navAdd">
+    <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+    <span>Add tower</span>
+  </button>
+  <button type="button" class="nav-btn signed-in-only" id="navRank">
+    <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 21V11M12 21V4M19 21v-7"/></svg>
+    <span>Ranking</span>
+  </button>
+  <button type="button" class="nav-btn" id="mobileMenuBtn" aria-expanded="false">
+    <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5 3.5 8 12 12.5 20.5 8Z"/><path d="M3.5 12 12 16.5 20.5 12M3.5 16 12 20.5 20.5 16" stroke-linecap="round"/></svg>
+    <span>Layers</span>
+  </button>
+</nav>
 
-<!-- Bottom sheet overlay (mobile, closes panel on tap) -->
+<!-- Tower details: side panel on desktop, bottom sheet on mobile -->
+<aside class="tower-panel" id="towerPanel" aria-labelledby="towerSheetTitle" hidden>
+  <div class="tower-panel-grab" id="towerPanelGrab" aria-hidden="true"><span></span></div>
+  <button type="button" class="icon-btn tower-panel-close" id="towerPanelClose" aria-label="Close tower details">
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+  </button>
+  <div class="tower-panel-body" id="towerPanelBody"></div>
+</aside>
+
+<!-- Dims the map behind the layers sheet on mobile; a tap closes it -->
 <div class="bottom-sheet-overlay" id="bottomSheetOverlay"></div>
 
-<!-- Graph view -->
+<!-- Network view -->
 <div id="graphView" class="graph-view" style="display:none">
-  <!-- Filter bar -->
   <div class="graph-filters" id="graphFilters"></div>
-  <!-- D3 SVG renders here -->
 </div>
-
-<!-- Graph node detail panel -->
 <div class="node-panel" id="nodePanel">
   <div class="node-panel-header">
-    <span>> NODE DETAIL</span>
-    <button type="button" class="node-panel-close" id="nodePanelClose">[x]</button>
+    <span>Tower</span>
+    <button type="button" class="icon-btn node-panel-close" id="nodePanelClose" aria-label="Close">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+    </button>
   </div>
   <div class="node-panel-body" id="nodePanelBody"></div>
 </div>
 
-<!-- Loading banner -->
-<div class="loading-banner" id="loadingBanner">> LOADING PINS...</div>
+<!-- Status messages -->
+<div class="loading-banner" id="loadingBanner" role="status" aria-live="polite">Loading towers…</div>
+<div class="toast-container" id="toastContainer" role="status" aria-live="polite"></div>
 
-<!-- Info bar -->
-<div class="info-bar" id="infoBar">> CLICK MAP TO DROP PIN</div>
-
-<!-- Scan button -->
-<button class="scan-btn" id="scanBtn" style="display:none">[ SCAN ]</button>
-<div class="scan-status" id="scanStatus"></div>
-
-
-<!-- Toast container -->
-<div class="toast-container" id="toastContainer"></div>
-
-<!-- Auth overlay -->
+<!-- Sign in -->
 <div class="auth-overlay" id="authOverlay">
-  <!-- Login / Signup view -->
-  <div class="auth-box" id="authBoxLogin">
-    <div class="auth-header" id="authTitle">> SIGN IN</div>
-    <input type="email" id="authEmail" placeholder="email@domain.com" autocomplete="email">
-    <input type="password" id="authPassword" placeholder="password" autocomplete="current-password">
-    <div class="auth-error" id="authError"></div>
-    <button class="btn btn-primary" id="authSubmit">[ SIGN IN ]</button>
-    <button class="auth-link" id="authForgot">FORGOT PASSWORD?</button>
-    <button class="auth-toggle" id="authToggle">NO ACCOUNT? SIGN UP</button>
-  </div>
-
-  <!-- Forgot password view -->
-  <div class="auth-box" id="authBoxForgot" style="display:none">
-    <div class="auth-header">> PASSWORD RECOVERY</div>
-    <div class="auth-info">ENTER YOUR ACCOUNT EMAIL. WE WILL SEND A RESET LINK.</div>
-    <input type="email" id="forgotEmail" placeholder="email@domain.com" autocomplete="email">
-    <div class="auth-error" id="forgotError"></div>
-    <button class="btn btn-primary" id="forgotSubmit">[ > SEND RESET LINK ]</button>
-    <button class="auth-toggle" id="forgotBack">&lt; BACK TO LOGIN</button>
-  </div>
-
-  <!-- Reset link sent confirmation -->
-  <div class="auth-box" id="authBoxSent" style="display:none">
-    <div class="auth-header">> LINK SENT</div>
-    <div class="auth-info">IF AN ACCOUNT EXISTS FOR THAT ADDRESS, A RESET LINK HAS BEEN SENT. CHECK YOUR INBOX.</div>
-    <div class="auth-info auth-info-muted">LINK EXPIRES IN 60 MINUTES.</div>
-    <button class="auth-toggle" id="sentBack">&lt; BACK TO LOGIN</button>
-  </div>
-
-  <!-- Set new password view (shown after clicking reset link) -->
-  <div class="auth-box" id="authBoxReset" style="display:none">
-    <div class="auth-header">> SET NEW PASSWORD</div>
-    <input type="password" id="resetPassword" placeholder="new password" autocomplete="new-password">
-    <input type="password" id="resetConfirm" placeholder="confirm password" autocomplete="new-password">
-    <div class="auth-strength" id="resetStrength">
-      <span class="auth-strength-label">STRENGTH:</span>
-      <span class="auth-strength-bar" id="resetStrengthBar"></span>
-      <span class="auth-strength-text" id="resetStrengthText"></span>
+  <div class="auth-card">
+    <div class="auth-intro">
+      <p class="auth-brand">Tower Survey</p>
+      <h1>A map of cell towers, built by the people who walk past them.</h1>
     </div>
-    <div class="auth-error" id="resetError"></div>
-    <button class="btn btn-primary" id="resetSubmit">[ > UPDATE PASSWORD ]</button>
-  </div>
 
-  <!-- Password updated success -->
-  <div class="auth-box" id="authBoxSuccess" style="display:none">
-    <div class="auth-header">> PASSWORD UPDATED</div>
-    <div class="auth-info">YOUR PASSWORD HAS BEEN CHANGED. REDIRECTING TO MAP...</div>
+    <div class="auth-box" id="authBoxLogin">
+      <h2 class="auth-header" id="authTitle">Sign in</h2>
+      <label class="field-label" for="authEmail">Email</label>
+      <input type="email" id="authEmail" placeholder="you@example.com" autocomplete="email" inputmode="email" enterkeyhint="next">
+      <label class="field-label" for="authPassword">Password</label>
+      <input type="password" id="authPassword" autocomplete="current-password" enterkeyhint="go">
+      <div class="auth-error" id="authError" role="alert"></div>
+      <button type="button" class="btn btn-primary" id="authSubmit">Sign in</button>
+      <button type="button" class="auth-link" id="authForgot">Forgot your password?</button>
+      <button type="button" class="auth-toggle" id="authToggle">No account yet? Create one</button>
+    </div>
+
+    <div class="auth-box" id="authBoxForgot" style="display:none">
+      <h2 class="auth-header">Reset your password</h2>
+      <p class="auth-info">Enter the email of your account and we will send you a link to choose a new password.</p>
+      <label class="field-label" for="forgotEmail">Email</label>
+      <input type="email" id="forgotEmail" placeholder="you@example.com" autocomplete="email" inputmode="email">
+      <div class="auth-error" id="forgotError" role="alert"></div>
+      <button type="button" class="btn btn-primary" id="forgotSubmit">Send reset link</button>
+      <button type="button" class="auth-toggle" id="forgotBack">Back to sign in</button>
+    </div>
+
+    <div class="auth-box" id="authBoxSent" style="display:none">
+      <h2 class="auth-header">Check your email</h2>
+      <p class="auth-info">If there is an account for that address, the reset link is on its way.</p>
+      <p class="auth-info auth-info-muted">The link works for 60 minutes.</p>
+      <button type="button" class="auth-toggle" id="sentBack">Back to sign in</button>
+    </div>
+
+    <div class="auth-box" id="authBoxReset" style="display:none">
+      <h2 class="auth-header">Choose a new password</h2>
+      <label class="field-label" for="resetPassword">New password</label>
+      <input type="password" id="resetPassword" autocomplete="new-password">
+      <label class="field-label" for="resetConfirm">Repeat the password</label>
+      <input type="password" id="resetConfirm" autocomplete="new-password">
+      <div class="auth-strength" id="resetStrength">
+        <span class="auth-strength-label">Strength</span>
+        <span class="auth-strength-bar" id="resetStrengthBar"></span>
+        <span class="auth-strength-text" id="resetStrengthText"></span>
+      </div>
+      <div class="auth-error" id="resetError" role="alert"></div>
+      <button type="button" class="btn btn-primary" id="resetSubmit">Update password</button>
+    </div>
+
+    <div class="auth-box" id="authBoxSuccess" style="display:none">
+      <h2 class="auth-header">Password updated</h2>
+      <p class="auth-info">Taking you to the map.</p>
+    </div>
   </div>
 </div>
 
-<!-- Measurement Guide Modal (first-time only) -->
+<!-- Measuring guide, shown the first time someone adds a tower -->
 <div class="modal-overlay" id="measureGuideModal">
-  <div class="modal measure-guide">
-    <div class="modal-header">> BEFORE YOU ADD A TOWER PIN</div>
+  <div class="modal measure-guide" role="dialog" aria-modal="true" aria-labelledby="guideTitle">
+    <h2 class="modal-header" id="guideTitle">Before you add a tower</h2>
     <div class="measure-guide-body">
       <div class="measure-guide-intro">
-        <p>VISUAL INSPECTION IS THE MINIMUM.</p>
-        <p>SIGNAL DATA MAKES YOUR PIN SCIENTIFICALLY USEFUL.</p>
+        <p>Seeing the tower is enough to add it. A signal reading makes it far more useful to everyone else.</p>
       </div>
 
       <details class="measure-guide-section">
-        <summary>> WHAT YOU CAN MEASURE</summary>
+        <summary>What you can measure</summary>
         <div class="measure-guide-list">
-          <div class="measure-item measure-yes"><span class="measure-check">[✓]</span> RF FREQUENCY BAND — which band is active</div>
-          <div class="measure-item measure-yes"><span class="measure-check">[✓]</span> SIGNAL STRENGTH (RSSI) — how strong the signal</div>
-          <div class="measure-item measure-yes"><span class="measure-check">[✓]</span> CHANNEL BANDWIDTH — 20 / 100 / 200 MHz</div>
-          <div class="measure-item measure-yes"><span class="measure-check">[✓]</span> CELL ID + OPERATOR — carrier identification</div>
-          <div class="measure-item measure-partial"><span class="measure-check">[~]</span> POWER DENSITY (W/m²) — requires calibration</div>
-          <div class="measure-item measure-no"><span class="measure-check">[✗]</span> E-FIELD / H-FIELD — specialized lab gear</div>
-          <div class="measure-item measure-no"><span class="measure-check">[✗]</span> mmWAVE (26GHz+) — hardware €500+</div>
+          <div class="measure-item measure-yes"><span class="measure-check">Yes</span> Frequency band: which band is active</div>
+          <div class="measure-item measure-yes"><span class="measure-check">Yes</span> Signal strength (RSSI)</div>
+          <div class="measure-item measure-yes"><span class="measure-check">Yes</span> Channel bandwidth: 20, 100 or 200 MHz</div>
+          <div class="measure-item measure-yes"><span class="measure-check">Yes</span> Cell ID and operator</div>
+          <div class="measure-item measure-partial"><span class="measure-check">Partly</span> Power density (W/m²): needs calibration</div>
+          <div class="measure-item measure-no"><span class="measure-check">No</span> Electric and magnetic field: lab equipment</div>
+          <div class="measure-item measure-no"><span class="measure-check">No</span> mmWave (26 GHz and up): hardware from €500</div>
         </div>
       </details>
 
       <details class="measure-guide-section">
-        <summary>> RECOMMENDED FIELD KIT (~€55)</summary>
+        <summary>A field kit for about €55</summary>
         <div class="measure-guide-kit">
-          <div class="kit-row"><span class="kit-name">RTL-SDR V3 DONGLE</span><span class="kit-price">€30</span><span class="kit-desc">— spectrum + frequency</span></div>
-          <div class="kit-row"><span class="kit-name">DISCONE ANTENNA</span><span class="kit-price">€25</span><span class="kit-desc">— 100MHz to 3GHz</span></div>
-          <div class="kit-row"><span class="kit-name">ANDROID PHONE</span><span class="kit-price">€0</span><span class="kit-desc">— band, RSSI, CellID</span></div>
+          <div class="kit-row"><span class="kit-name">RTL-SDR V3 dongle</span><span class="kit-price">€30</span><span class="kit-desc">spectrum and frequency</span></div>
+          <div class="kit-row"><span class="kit-name">Discone antenna</span><span class="kit-price">€25</span><span class="kit-desc">100 MHz to 3 GHz</span></div>
+          <div class="kit-row"><span class="kit-name">Android phone</span><span class="kit-price">€0</span><span class="kit-desc">band, RSSI, cell ID</span></div>
           <div class="kit-divider"></div>
-          <div class="kit-row kit-upgrade"><span class="kit-name">+ HACKRF ONE</span><span class="kit-price">€250</span><span class="kit-desc">— extends to 6GHz</span></div>
-          <div class="kit-note">(covers 3.5GHz, the primary 5G band in Spain)</div>
+          <div class="kit-row kit-upgrade"><span class="kit-name">HackRF One (optional)</span><span class="kit-price">€250</span><span class="kit-desc">reaches 6 GHz</span></div>
+          <div class="kit-note">That covers 3.5 GHz, the main 5G band in Spain.</div>
         </div>
       </details>
 
       <details class="measure-guide-section">
-        <summary>> FREE SOFTWARE</summary>
+        <summary>Free software</summary>
         <div class="measure-guide-software">
-          <div class="sw-row"><span class="sw-name">GQRX / SDR#</span><span class="sw-desc">spectrum visualization</span></div>
-          <div class="sw-row"><span class="sw-name">GNU RADIO</span><span class="sw-desc">signal processing pipeline</span></div>
-          <div class="sw-row"><span class="sw-name">NETWORK CELL INFO</span><span class="sw-desc">Android — band, RSSI, CellID</span></div>
-          <div class="sw-row"><span class="sw-name">LTE DISCOVERY</span><span class="sw-desc">Android — NR band, EARFCN, PCI</span></div>
-          <div class="sw-row"><span class="sw-name">OPENCELLID</span><span class="sw-desc">cross-reference cell towers</span></div>
+          <div class="sw-row"><span class="sw-name">GQRX or SDR#</span><span class="sw-desc">see the spectrum</span></div>
+          <div class="sw-row"><span class="sw-name">GNU Radio</span><span class="sw-desc">process the signal</span></div>
+          <div class="sw-row"><span class="sw-name">Network Cell Info</span><span class="sw-desc">Android: band, RSSI, cell ID</span></div>
+          <div class="sw-row"><span class="sw-name">LTE Discovery</span><span class="sw-desc">Android: NR band, EARFCN, PCI</span></div>
+          <div class="sw-row"><span class="sw-name">OpenCelliD</span><span class="sw-desc">look up known cells</span></div>
         </div>
       </details>
 
       <details class="measure-guide-section">
-        <summary>> IMPORTANT LIMITATIONS</summary>
+        <summary>What cheap gear cannot do</summary>
         <div class="measure-guide-warnings">
-          <div class="measure-warning">⚠ RTL-SDR DOES NOT REACH 3.5GHz NATIVELY</div>
-          <div class="measure-warning">⚠ RSSI ≠ ABSOLUTE W/m² WITHOUT CALIBRATED ANTENNA</div>
-          <div class="measure-warning">⚠ CHEAP EMF METERS (€20) ARE NOT RELIABLE</div>
-          <div class="measure-warning">⚠ mmWAVE 5G CANNOT BE MEASURED WITH CHEAP GEAR</div>
-          <div class="measure-disclaimer">ALL 5G / CELLULAR FREQUENCIES ARE NON-IONIZING. NO MEASUREMENT IS NEEDED TO CLASSIFY THEM AS SUCH.</div>
+          <div class="measure-warning">An RTL-SDR does not reach 3.5 GHz on its own.</div>
+          <div class="measure-warning">RSSI is not W/m² unless the antenna is calibrated.</div>
+          <div class="measure-warning">EMF meters that cost €20 are not reliable.</div>
+          <div class="measure-warning">mmWave 5G cannot be measured with cheap gear.</div>
+          <div class="measure-disclaimer">All 5G and cellular frequencies are non-ionizing. No measurement is needed to classify them as such.</div>
         </div>
       </details>
     </div>
 
     <div class="measure-guide-actions">
-      <button type="button" class="btn btn-primary" id="guideHaveData">> I HAVE MEASUREMENT DATA, CONTINUE</button>
-      <button type="button" class="btn btn-danger" id="guideSkip">> SKIP, ADD PIN MANUALLY</button>
+      <button type="button" class="btn btn-primary" id="guideHaveData">I have a reading, continue</button>
+      <button type="button" class="btn" id="guideSkip">Add the tower without one</button>
     </div>
   </div>
 </div>
 
-<!-- Add/Edit Pin Modal -->
+<!-- Add or edit a tower -->
 <div class="modal-overlay" id="pinModal">
-  <div class="modal">
-    <div class="modal-header" id="modalTitle">> ADD TOWER PIN</div>
-    <form id="pinForm">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-head">
+      <h2 class="modal-header" id="modalTitle">Add a tower</h2>
+      <button type="button" class="icon-btn" id="modalClose" aria-label="Close without saving">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <form id="pinForm" novalidate>
       <input type="hidden" id="pinId">
       <input type="hidden" id="pinLat">
       <input type="hidden" id="pinLng">
 
       <div class="form-group">
-        <label for="pinName">NAME</label>
-        <input type="text" id="pinName" placeholder="Tower B3 - Calle Gran Via" maxlength="80">
+        <label for="pinName">Name</label>
+        <input type="text" id="pinName" placeholder="Tower B3, Calle Gran Vía" maxlength="80" autocomplete="off">
         <div class="field-error" data-field="pinName"></div>
       </div>
 
       <div class="form-group">
-        <label for="pinStatus">STATUS</label>
-        <select id="pinStatus">
-          <!-- populated dynamically from config.js -->
-        </select>
+        <label for="pinStatus">Status</label>
+        <select id="pinStatus"><!-- filled from config.js --></select>
         <div class="field-error" data-field="pinStatus"></div>
       </div>
 
       <div class="form-group">
-        <label for="pinNotes">NOTES</label>
-        <textarea id="pinNotes" rows="3" placeholder="Observations..." maxlength="500"></textarea>
+        <label for="pinNotes">Notes</label>
+        <textarea id="pinNotes" rows="3" placeholder="What you saw: antennas, operator signs, access…" maxlength="500"></textarea>
         <div class="field-error" data-field="pinNotes"></div>
       </div>
 
       <div class="form-group">
-        <label>PHOTOS</label>
-        <label class="upload-zone" for="pinPhotos">ATTACH FILES &rarr;</label>
-        <input type="file" id="pinPhotos" accept="image/jpeg,image/png,image/webp" multiple capture="environment">
+        <span class="form-label" id="photosLabel">Photos</span>
+        <div class="upload-row" role="group" aria-labelledby="photosLabel">
+          <label class="upload-zone" for="pinPhotosCamera">Take a photo</label>
+          <label class="upload-zone" for="pinPhotos">Choose from library</label>
+        </div>
+        <input type="file" id="pinPhotosCamera" class="visually-hidden" accept="image/*" capture="environment">
+        <input type="file" id="pinPhotos" class="visually-hidden" accept="image/jpeg,image/png,image/webp" multiple>
         <div class="field-error" data-field="pinPhotos"></div>
         <div class="photo-preview" id="photoPreview"></div>
       </div>
 
-      <!-- How to measure (collapsed guide inside form) -->
-      <div class="measure-howto-section">
-        <details id="measureHowto">
-          <summary class="measure-howto-toggle">> HOW TO MEASURE SIGNAL DATA [+]</summary>
-          <div class="measure-howto-body">
-            <div class="measure-howto-field">
-              <div class="measure-howto-title">FREQUENCY BAND</div>
-              <div class="measure-howto-desc">Use NETWORK CELL INFO (Android) or RTL-SDR + GQRX to identify the active band at this location.</div>
-            </div>
-            <div class="measure-howto-field">
-              <div class="measure-howto-title">RSSI / SIGNAL STRENGTH</div>
-              <div class="measure-howto-desc">Android: Settings → Network → Signal or Network Cell Info app (free). RTL-SDR shows power in dBm directly.</div>
-            </div>
-            <div class="measure-howto-field">
-              <div class="measure-howto-title">CHANNEL BANDWIDTH</div>
-              <div class="measure-howto-desc">Visible on SDR waterfall as the occupied spectral width of the carrier.</div>
-            </div>
-            <div class="measure-howto-field">
-              <div class="measure-howto-title">CELL ID + OPERATOR</div>
-              <div class="measure-howto-desc">LTE Discovery or Network Cell Info. Cross-reference on opencellid.org</div>
-            </div>
-            <div class="measure-howto-warnings">
-              <div class="measure-warning">⚠ NO CHEAP DEVICE GIVES ABSOLUTE W/m²</div>
-              <div class="measure-warning">⚠ RTL-SDR MAXES AT ~1.7GHz NATIVELY</div>
-            </div>
-          </div>
-        </details>
-      </div>
-
-      <!-- Data quality indicator -->
       <div class="data-quality-section" id="dataQualitySection" style="display:none">
         <div class="data-quality-header">
-          <span class="data-quality-label">DATA QUALITY:</span>
+          <span class="data-quality-label">Data quality</span>
           <span class="data-quality-bar" id="dataQualityBar"></span>
           <span class="data-quality-pct" id="dataQualityPct">0%</span>
         </div>
-        <div class="data-quality-badge" id="dataQualityBadge">VISUAL ONLY</div>
+        <div class="data-quality-badge" id="dataQualityBadge">Visual only</div>
         <div class="data-quality-checklist" id="dataQualityChecklist"></div>
       </div>
 
-      <!-- Collapsible signal parameters -->
       <div class="signal-section">
-        <button type="button" class="signal-toggle" id="signalToggle">> SIGNAL PARAMETERS [+]</button>
+        <button type="button" class="signal-toggle" id="signalToggle" aria-expanded="false">Signal data</button>
         <div class="signal-fields" id="signalFields">
           <div class="form-group">
-            <label for="pinFrequency">FREQUENCY</label>
+            <label for="pinFrequency">Frequency band</label>
             <select id="pinFrequency"></select>
             <div class="field-error" data-field="pinFrequency"></div>
           </div>
           <div class="form-group">
-            <label for="pinPower">POWER (dBm)</label>
-            <input type="number" id="pinPower" placeholder="43" min="0" max="60" step="0.1">
+            <label for="pinPower">Power (dBm)</label>
+            <input type="number" id="pinPower" placeholder="43" min="0" max="60" step="0.1" inputmode="decimal">
             <div class="field-error" data-field="pinPower"></div>
           </div>
           <div class="form-group">
-            <label for="pinRadius">RADIUS (m)</label>
-            <input type="number" id="pinRadius" placeholder="Auto from band" min="10" max="50000" step="1">
+            <label for="pinRadius">Reach (m)</label>
+            <input type="number" id="pinRadius" placeholder="Estimated from the band" min="10" max="50000" step="1" inputmode="numeric">
             <div class="field-error" data-field="pinRadius"></div>
           </div>
           <div class="form-group">
-            <label for="pinCellType">CELL TYPE</label>
+            <label for="pinCellType">Cell type</label>
             <select id="pinCellType"></select>
             <div class="field-error" data-field="pinCellType"></div>
           </div>
           <div class="form-group">
-            <label for="pinCellId">CELL ID</label>
-            <input type="text" id="pinCellId" placeholder="e.g. 12345678" maxlength="20">
+            <label for="pinCellId">Cell ID</label>
+            <input type="text" id="pinCellId" placeholder="12345678" maxlength="20" autocomplete="off">
             <div class="field-error" data-field="pinCellId"></div>
           </div>
           <div class="form-group">
-            <label for="pinMeasuredRssi">MEASURED RSSI (dBm)</label>
+            <label for="pinMeasuredRssi">Measured signal (dBm)</label>
             <input type="number" id="pinMeasuredRssi" placeholder="-85" min="-140" max="0" step="1">
             <div class="field-error" data-field="pinMeasuredRssi"></div>
           </div>
           <div class="form-group">
-            <label for="pinMeasurementDevice">MEASUREMENT DEVICE</label>
-            <input type="text" id="pinMeasurementDevice" placeholder="RTL-SDR V3, HackRF One, Android / Network Cell Info, Manual estimate" maxlength="100">
+            <label for="pinMeasurementDevice">Measured with</label>
+            <input type="text" id="pinMeasurementDevice" placeholder="RTL-SDR V3, Network Cell Info…" maxlength="100">
             <div class="field-error" data-field="pinMeasurementDevice"></div>
           </div>
+
+          <details class="measure-howto-section" id="measureHowto">
+            <summary class="measure-howto-toggle">How to measure these</summary>
+            <div class="measure-howto-body">
+              <div class="measure-howto-field">
+                <div class="measure-howto-title">Frequency band</div>
+                <div class="measure-howto-desc">Network Cell Info (Android) or an RTL-SDR with GQRX shows the band that is active where you stand.</div>
+              </div>
+              <div class="measure-howto-field">
+                <div class="measure-howto-title">Signal strength</div>
+                <div class="measure-howto-desc">On Android: Settings, Network, Signal, or the Network Cell Info app. An RTL-SDR shows power in dBm directly.</div>
+              </div>
+              <div class="measure-howto-field">
+                <div class="measure-howto-title">Cell ID and operator</div>
+                <div class="measure-howto-desc">LTE Discovery or Network Cell Info. You can check the result on opencellid.org.</div>
+              </div>
+            </div>
+          </details>
         </div>
       </div>
 
-      <div class="field-error field-error-global" data-field="global"></div>
+      <div class="field-error field-error-global" data-field="global" role="alert"></div>
       <div class="pin-form-actions">
-        <button type="submit" class="btn btn-primary" id="saveBtn">[ SAVE PIN ]</button>
-        <button type="button" class="btn btn-danger" id="deleteBtn" style="display:none">[ DELETE ]</button>
+        <button type="submit" class="btn btn-primary" id="saveBtn">Save tower</button>
+        <button type="button" class="btn btn-danger" id="deleteBtn" style="display:none">Delete</button>
       </div>
     </form>
   </div>
 </div>
 
-<!-- Lightbox -->
-<div class="lightbox" id="lightbox">
-  <button class="lb-close" type="button" aria-label="Close">&times;</button>
+<!-- Photo viewer -->
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Photo">
+  <button class="lb-close" type="button" aria-label="Close photo">
+    <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+  </button>
   <button class="lb-nav lb-prev" type="button" aria-label="Previous photo">&#8249;</button>
-  <img id="lbImage" src="" alt="Photo">
+  <img id="lbImage" src="" alt="Tower photo">
   <button class="lb-nav lb-next" type="button" aria-label="Next photo">&#8250;</button>
 </div>
 
-<!-- Confirm dialog -->
+<!-- Confirm -->
 <div class="confirm-overlay" id="confirmOverlay">
-  <div class="confirm-box">
-    <p id="confirmMessage">> CONFIRM ACTION</p>
+  <div class="confirm-box" role="alertdialog" aria-modal="true" aria-labelledby="confirmMessage">
+    <p id="confirmMessage">Are you sure?</p>
     <div class="confirm-actions">
-      <button class="confirm-yes" id="confirmYes">[ DELETE ]</button>
-      <button class="confirm-no" id="confirmNo">[ CANCEL ]</button>
+      <button type="button" class="btn btn-quiet confirm-no" id="confirmNo">Cancel</button>
+      <button type="button" class="btn btn-danger confirm-yes" id="confirmYes">Delete</button>
     </div>
   </div>
 </div>
 
-<!-- External libraries (pinned versions via jsdelivr) -->
-<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@turf/turf@6/turf.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+<!-- Shown only if the page cannot start (blocked CDN, missing configuration) -->
+<div class="boot-error" id="bootError" hidden>
+  <h1>The map could not start</h1>
+  <p id="bootErrorText">Check your connection and reload the page.</p>
+  <button type="button" class="btn btn-primary" id="bootReload">Reload</button>
+</div>
 
-<!-- App (ES modules — scoped, no implicit globals) -->
+<!-- Libraries: exact versions. The network-graph library loads only when that view is opened. -->
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.min.js" crossorigin="anonymous"></script>
+
 <script src="js/env.js"></script>
+<script src="js/boot.js"></script>
 <script type="module" src="js/app.js"></script>
 
 </body>

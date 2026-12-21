@@ -1,0 +1,35 @@
+{
+  "name": "Tower Survey",
+  "short_name": "Towers",
+  "description": "A crowd-sourced map of cell and 5G towers. Find the towers around you, add the ones that are missing and help verify them.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0A0F1C",
+  "theme_color": "#0A0F1C",
+  "lang": "en",
+  "dir": "ltr",
+  "categories": ["utilities", "navigation"],
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>Tower Survey</title>
+  <defs>
+    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#FFB224" stop-opacity=".6"/>
+      <stop offset=".45" stop-color="#FFB224" stop-opacity=".18"/>
+      <stop offset="1" stop-color="#FFB224" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Full-bleed night background (no rounding: the platform applies its own mask) -->
+  <rect width="512" height="512" fill="#0A0F1C"/>
+
+  <!-- Beacon halo -->
+  <circle cx="256" cy="176" r="70" fill="url(#glow)"/>
+
+  <!-- Signal arcs, centred on the beacon -->
+  <g fill="none" stroke="#E8EEF9" stroke-linecap="round">
+    <g stroke-width="10">
+      <path d="M291.2 146.4A46 46 0 0 1 291.2 205.6"/>
+      <path d="M220.8 146.4A46 46 0 0 0 220.8 205.6"/>
+    </g>
+    <g stroke-width="9" opacity=".7">
+      <path d="M315.7 125.9A78 78 0 0 1 315.7 226.1"/>
+      <path d="M196.3 125.9A78 78 0 0 0 196.3 226.1"/>
+    </g>
+    <g stroke-width="8" opacity=".4">
+      <path d="M340.3 105.3A110 110 0 0 1 340.3 246.7"/>
+      <path d="M171.7 105.3A110 110 0 0 0 171.7 246.7"/>
+    </g>
+  </g>
+
+  <!-- Lattice tower -->
+  <g fill="none" stroke="#E8EEF9" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke-width="14" d="M256 200L204 404M256 200L308 404"/>
+    <path stroke-width="9" d="M238.7 268H273.3M221.3 336H290.7M238.7 268L290.7 336M273.3 268L221.3 336M221.3 336L308 404M290.7 336L204 404"/>
+    <path stroke-width="14" d="M192 404H320"/>
+  </g>
+
+  <!-- Beacon -->
+  <circle cx="256" cy="176" r="17" fill="#FFB224"/>
+  <circle cx="256" cy="176" r="7" fill="#FFF3D6"/>
+</svg>

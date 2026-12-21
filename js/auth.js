@@ -2,6 +2,24 @@ import { UI, showToast } from './ui.js';
 import { getSession, signIn, signUp, signOut, onAuthStateChange, resetPasswordForEmail, updateUserPassword } from './db.js';
 
 let isSignUp = false;
+// A password-reset link signs the person in with a temporary session. Until
+// they have chosen the new password, nothing may close the reset form.
+let recovering = /[#&]type=recovery/.test(window.location.hash);
+let authenticatedCallback = null;
+
+// What the auth server says, in words a person can act on
+function friendlyAuthError(err, fallback) {
+  var msg = (err && err.message) || '';
+  var code = (err && (err.code || err.error_code)) || '';
+  if (code === 'invalid_credentials' || /invalid login credentials/i.test(msg)) return 'That email and password do not match an account.';
+  if (code === 'email_not_confirmed' || /email not confirmed/i.test(msg)) return 'Confirm your email first: open the link we sent you.';
+  if (/failed to fetch|networkerror|load failed/i.test(msg)) return 'The server could not be reached. Check your connection and try again.';
+  if (/rate limit|too many/i.test(msg)) return 'Too many attempts. Wait a minute and try again.';
+  if (/already registered|already been registered/i.test(msg)) return 'There is already an account with that email. Sign in instead.';
+  if (code === 'weak_password' || /password should be/i.test(msg)) return 'Choose a longer password: at least 8 characters.';
+  if (code === 'same_password' || /different from the old/i.test(msg)) return 'Choose a password you have not used here before.';
+  return fallback;
+}
 
 function getLogoutBtn() {
   return document.getElementById('logoutBtn');
@@ -32,9 +50,9 @@ function getPasswordStrength(password) {
   if (/[^A-Za-z0-9]/.test(password)) score += 20;
 
   var label, color;
-  if (score < 40) { label = 'WEAK'; color = '#ff3c3c'; }
-  else if (score < 70) { label = 'MODERATE'; color = '#ffaa00'; }
-  else { label = 'STRONG'; color = '#00ff88'; }
+  if (score < 40) { label = 'Weak'; color = '#FF5C5C'; }
+  else if (score < 70) { label = 'Fair'; color = '#FFB224'; }
+  else { label = 'Strong'; color = '#3DDC97'; }
 
   return { score: score, label: label, color: color };
 }
@@ -49,31 +67,30 @@ function updateStrengthUI(password) {
 
 // --- Init ---
 export async function initAuth(onAuthenticated, onSignedOut) {
+  authenticatedCallback = onAuthenticated;
+  if (recovering) {
+    UI.authOverlay.classList.add('active');
+    showAuthView('reset');
+  }
   // Listen for auth state changes (including PASSWORD_RECOVERY)
   onAuthStateChange(function (event, session) {
     if (event === 'PASSWORD_RECOVERY') {
       // User clicked the reset link in their email — show new password form
+      recovering = true;
       UI.authOverlay.classList.add('active');
       showAuthView('reset');
       return;
     }
     if (event === 'SIGNED_IN' && session) {
+      if (recovering) return; // the reset form stays until the new password is saved
       hideAuthOverlay();
       onAuthenticated(session);
     } else if (event === 'SIGNED_OUT') {
+      recovering = false;
       showAuthOverlay();
       onSignedOut();
     }
   });
-
-  // Check existing session
-  var session = await getSession();
-  if (session) {
-    hideAuthOverlay();
-    onAuthenticated(session);
-  } else {
-    showAuthOverlay();
-  }
 
   // --- Login / Signup form ---
   UI.authSubmit.addEventListener('click', handleAuthSubmit);
@@ -83,10 +100,11 @@ export async function initAuth(onAuthenticated, onSignedOut) {
 
   UI.authToggle.addEventListener('click', function () {
     isSignUp = !isSignUp;
-    UI.authTitle.textContent = isSignUp ? '> CREATE ACCOUNT' : '> SIGN IN';
-    UI.authSubmit.textContent = isSignUp ? '[ SIGN UP ]' : '[ SIGN IN ]';
-    UI.authToggle.textContent = isSignUp ? 'HAVE AN ACCOUNT? SIGN IN' : 'NO ACCOUNT? SIGN UP';
+    UI.authTitle.textContent = isSignUp ? 'Create account' : 'Sign in';
+    UI.authSubmit.textContent = isSignUp ? 'Create account' : 'Sign in';
+    UI.authToggle.textContent = isSignUp ? 'Already have an account? Sign in' : 'No account yet? Create one';
     UI.authForgot.style.display = isSignUp ? 'none' : '';
+    UI.authPassword.autocomplete = isSignUp ? 'new-password' : 'current-password';
     UI.authError.textContent = '';
   });
 
@@ -128,9 +146,25 @@ export async function initAuth(onAuthenticated, onSignedOut) {
       try {
         await signOut();
       } catch (err) {
-        showToast('Sign out failed. Please try again.', 'error');
+        showToast('Could not sign out. Try again.', 'error');
       }
     });
+  }
+
+  // Existing session? Checked last, so the form above already works if this
+  // takes long (offline with an expired session, it can take half a minute).
+  var session = null;
+  try {
+    session = await getSession();
+  } catch (err) {
+    console.warn('[auth] Could not read the session:', err);
+  }
+  if (recovering) return;
+  if (session) {
+    hideAuthOverlay();
+    onAuthenticated(session);
+  } else if (!UI.authOverlay.classList.contains('active')) {
+    showAuthOverlay();
   }
 }
 
@@ -144,29 +178,32 @@ async function handleAuthSubmit() {
     UI.authError.textContent = 'Email and password are required.';
     return;
   }
-  if (password.length < 6) {
-    UI.authError.textContent = 'Password must be at least 6 characters.';
+  if (isSignUp && password.length < 8) {
+    UI.authError.textContent = 'Choose a password of at least 8 characters.';
     return;
   }
 
   UI.authSubmit.disabled = true;
-  UI.authSubmit.textContent = isSignUp ? '[ SIGNING UP... ]' : '[ SIGNING IN... ]';
+  UI.authSubmit.textContent = isSignUp ? 'Creating your account…' : 'Signing in…';
 
   try {
     if (isSignUp) {
       var data = await signUp(email, password);
-      if (data.user && !data.session) {
+      if (data.user && data.user.identities && data.user.identities.length === 0) {
+        // The server answers "ok" for an address that already has an account
+        UI.authError.textContent = 'There is already an account with that email. Sign in instead.';
+      } else if (data.user && !data.session) {
         UI.authError.textContent = '';
-        showToast('Check your email to confirm your account.', 'success', 6000);
+        showToast('Almost there: open the confirmation link we sent to your email, then sign in.', 'success', 9000);
       }
     } else {
       await signIn(email, password);
     }
   } catch (err) {
-    UI.authError.textContent = err.message || 'Authentication failed. Please try again.';
+    UI.authError.textContent = friendlyAuthError(err, isSignUp ? 'The account could not be created. Try again.' : 'Could not sign in. Try again.');
   } finally {
     UI.authSubmit.disabled = false;
-    UI.authSubmit.textContent = isSignUp ? '[ SIGN UP ]' : '[ SIGN IN ]';
+    UI.authSubmit.textContent = isSignUp ? 'Create account' : 'Sign in';
   }
 }
 
@@ -180,22 +217,20 @@ async function handleForgotSubmit() {
   }
 
   UI.forgotSubmit.disabled = true;
-  UI.forgotSubmit.textContent = '[ SENDING... ]';
+  UI.forgotSubmit.textContent = 'Sending…';
 
   try {
     await resetPasswordForEmail(email);
-    console.log('[auth] Reset email sent successfully for:', email);
   } catch (err) {
-    console.error('[auth] Reset email FAILED:', err.message, err);
-    // Show the actual error during development — helps debug SMTP issues
-    UI.forgotError.textContent = err.message || 'Failed to send reset email.';
+    console.error('[auth] Reset email failed:', err && err.message);
+    UI.forgotError.textContent = friendlyAuthError(err, 'The reset email could not be sent. Try again in a few minutes.');
     UI.forgotSubmit.disabled = false;
-    UI.forgotSubmit.textContent = '[ > SEND RESET LINK ]';
+    UI.forgotSubmit.textContent = 'Send reset link';
     return;
   }
 
   UI.forgotSubmit.disabled = false;
-  UI.forgotSubmit.textContent = '[ > SEND RESET LINK ]';
+  UI.forgotSubmit.textContent = 'Send reset link';
   showAuthView('sent');
 }
 
@@ -209,7 +244,7 @@ async function handleResetSubmit() {
     return;
   }
   if (password.length < 8) {
-    UI.resetError.textContent = 'Minimum 8 characters.';
+    UI.resetError.textContent = 'Use at least 8 characters.';
     return;
   }
   if (password !== confirm) {
@@ -218,20 +253,26 @@ async function handleResetSubmit() {
   }
 
   UI.resetSubmit.disabled = true;
-  UI.resetSubmit.textContent = '[ UPDATING... ]';
+  UI.resetSubmit.textContent = 'Updating…';
 
   try {
     await updateUserPassword(password);
     showAuthView('success');
-    // Redirect to map after brief confirmation
-    setTimeout(function () {
-      UI.authOverlay.classList.remove('active');
-      // The SIGNED_IN event will fire from onAuthStateChange and trigger onAuthenticated
-    }, 2000);
+    recovering = false;
+    // A short confirmation, then on to the map with the session the link gave
+    setTimeout(async function () {
+      hideAuthOverlay();
+      try {
+        var session = await getSession();
+        if (session && authenticatedCallback) authenticatedCallback(session);
+      } catch (err) {
+        showAuthOverlay();
+      }
+    }, 1600);
   } catch (err) {
-    UI.resetError.textContent = err.message || 'Failed to update password.';
+    UI.resetError.textContent = friendlyAuthError(err, 'The password could not be updated. Try again.');
     UI.resetSubmit.disabled = false;
-    UI.resetSubmit.textContent = '[ > UPDATE PASSWORD ]';
+    UI.resetSubmit.textContent = 'Update password';
   }
 }
 

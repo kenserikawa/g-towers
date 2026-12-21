@@ -26,7 +26,7 @@ export function startRealtime() {
       const id = payload.new.id;
 
       if (getEditingId() === id) {
-        showToast('This pin was updated by another user. Your edits may overwrite their changes.', 'warning', 5000);
+        showToast('This tower was updated by another user. Your edits may overwrite their changes.', 'warning', 5000);
       }
 
       try {

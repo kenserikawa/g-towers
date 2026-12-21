@@ -125,10 +125,8 @@ async function nominatimFallback(query) {
 // --- Navigation ---
 function flyToCity(city) {
   var map = getMap();
-  map.flyTo([city.lat, city.lng], city.zoom, {
-    duration: 1.2,
-    easeLinearity: 0.5,
-  });
+  // Search results carry Leaflet-style zoom levels; this engine's are one lower.
+  map.flyTo({ center: [city.lng, city.lat], zoom: Math.max(3, (city.zoom || 13) - 1), duration: 1400 });
   saveRecentCity({ name: city.name, country: city.country, lat: city.lat, lng: city.lng, zoom: city.zoom });
 }
 
@@ -169,14 +167,14 @@ function createInstance(inputId, dropdownId) {
     if (local.length) {
       renderDropdown(state, local);
     } else {
-      renderDropdown(state, [], '> SEARCHING...');
+      renderDropdown(state, [], 'Searching\u2026');
       state.debounceTimer = setTimeout(async function () {
         var remote = await nominatimFallback(q);
         if (input.value.trim() === q) {
           if (remote.length) {
             renderDropdown(state, remote);
           } else {
-            renderDropdown(state, [], '> NO RESULTS');
+            renderDropdown(state, [], 'No places found. Try another spelling.');
           }
         }
       }, 500);
@@ -251,7 +249,7 @@ function renderDropdown(s, items, message, showSections) {
       lastSection = city._section;
       var header = document.createElement('div');
       header.className = 'city-section-header';
-      header.textContent = city._section === 'recent' ? '> RECENT' : '> ALL CITIES';
+      header.textContent = city._section === 'recent' ? 'Recent' : 'All cities';
       s.dropdown.appendChild(header);
     }
 
@@ -322,6 +320,9 @@ function updateHighlight(s) {
 function selectHighlighted(s) {
   if (s.highlightIdx >= 0 && s.highlightIdx < s.currentItems.length) {
     selectCity(s, s.currentItems[s.highlightIdx]);
+  } else if (s.currentItems.length) {
+    // Enter (or Go on a phone keyboard) with nothing highlighted takes the first result.
+    selectCity(s, s.currentItems[0]);
   }
 }
 

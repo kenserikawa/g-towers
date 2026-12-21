@@ -2,3 +2,6 @@ js/env.js
 .superpowers/
 SECURITY_AUDIT.md
 REFACTOR_AUDIT.md
+UX_AUDIT.md
+supabase/.temp/
+.token-savior-cache.json

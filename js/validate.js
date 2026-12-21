@@ -4,6 +4,10 @@ import { PIN_STATUSES, CELL_TYPES } from './config.js';
 const VALID_STATUSES = PIN_STATUSES.map(function (s) { return s.value; });
 const VALID_CELL_TYPES = CELL_TYPES.filter(function (t) { return t.value; }).map(function (t) { return t.value; });
 const ALLOWED_PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+// Every photo is resized to a small JPEG before upload, so the 5 MB rule is
+// applied to that result. The limit on the file as picked is only there to
+// keep a huge image from exhausting memory while it is decoded.
+const MAX_PHOTO_INPUT_MB = 25;
 const MAX_PHOTO_SIZE_MB = 5;
 const MAX_PHOTOS_PER_PIN = 10;
 
@@ -82,19 +86,43 @@ export function validatePhoto(file) {
   const errors = [];
 
   if (ALLOWED_PHOTO_TYPES.indexOf(file.type) === -1) {
-    errors.push({ field: 'pinPhotos', code: 'INVALID_TYPE', message: 'Only JPG, PNG, WebP allowed' });
+    errors.push({ field: 'pinPhotos', code: 'INVALID_TYPE', message: 'Photos must be JPG, PNG or WebP.' });
   }
 
-  if (file.size > MAX_PHOTO_SIZE_MB * 1024 * 1024) {
-    errors.push({ field: 'pinPhotos', code: 'FILE_TOO_LARGE', message: 'Max ' + MAX_PHOTO_SIZE_MB + 'MB per photo' });
+  if (file.size > MAX_PHOTO_INPUT_MB * 1024 * 1024) {
+    errors.push({
+      field: 'pinPhotos',
+      code: 'FILE_TOO_LARGE',
+      message: 'That photo is too big to open here. Pick one under ' + MAX_PHOTO_INPUT_MB + ' MB.',
+    });
   }
 
   return errors;
 }
 
+// Checks the resized JPEG that is actually uploaded. Returns an error or null.
+export function validateCompressedPhoto(blob) {
+  if (!blob || !blob.size) {
+    return { field: 'pinPhotos', code: 'INVALID_PHOTO', message: "Couldn't read that photo. Try a different one." };
+  }
+  if (blob.size > MAX_PHOTO_SIZE_MB * 1024 * 1024) {
+    return {
+      field: 'pinPhotos',
+      code: 'FILE_TOO_LARGE',
+      message: 'That photo is still over ' + MAX_PHOTO_SIZE_MB + ' MB after resizing. Try a different one.',
+    };
+  }
+  return null;
+}
+
+// currentCount is the number of photos being kept (not ones marked for deletion).
 export function validatePhotoCount(currentCount, newCount) {
   if (currentCount + newCount > MAX_PHOTOS_PER_PIN) {
-    return { field: 'pinPhotos', code: 'TOO_MANY_PHOTOS', message: 'Max ' + MAX_PHOTOS_PER_PIN + ' photos per pin' };
+    return {
+      field: 'pinPhotos',
+      code: 'TOO_MANY_PHOTOS',
+      message: 'A tower can have up to ' + MAX_PHOTOS_PER_PIN + ' photos.',
+    };
   }
   return null;
 }

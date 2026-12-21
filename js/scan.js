@@ -1,33 +1,39 @@
 import { OPENCELLID_API_KEY, OPERATORS } from './config.js';
-import { getMap, towerIcon } from './map.js';
+import { getMap, towerIcon, showMapPopup, closeMapPopup } from './map.js';
 import { showToast } from './ui.js';
 import { getAllCachedPins } from './cache.js';
 import { haversineDistance } from './geolocation.js';
 
 let scanning = false;
-let suggestionMarkers = [];
-let suggestionLayer = null;
+let suggestionMarkers = []; // maplibregl.Marker[]
 let onConfirmCallback = null;
 
 // Scan cache — avoid re-querying same area within 1 hour
 const SCAN_CACHE_KEY = '5g_scan_cache';
 const SCAN_TTL_MS = 60 * 60 * 1000;
 
+// Appended to status/toast text when the viewport was larger than the API limit
+const CLAMPED_NOTE = ' Only the central ~2\u00D72 km of this view was scanned \u2014 zoom in to cover the rest.';
+
 export function initScan(confirmCallback) {
   onConfirmCallback = confirmCallback;
-  var map = getMap();
-  suggestionLayer = L.layerGroup().addTo(map);
   // Clear stale scan cache from previous broken API URL
   try { localStorage.removeItem(SCAN_CACHE_KEY); } catch (e) { /* ignore */ }
 }
 
 export function isScanning() { return scanning; }
 
+// --- Bounds helpers (plain { south, west, north, east } objects) ---
+function boundsFromMap(map) {
+  var b = map.getBounds();
+  return { south: b.getSouth(), west: b.getWest(), north: b.getNorth(), east: b.getEast() };
+}
+
 // --- Cache helpers ---
 function getScanCacheKey(bounds) {
   var round = function (n) { return Math.round(n * 100) / 100; };
-  return round(bounds.getSouth()) + ',' + round(bounds.getWest()) + ',' +
-         round(bounds.getNorth()) + ',' + round(bounds.getEast());
+  return round(bounds.south) + ',' + round(bounds.west) + ',' +
+         round(bounds.north) + ',' + round(bounds.east);
 }
 
 function getCachedScan(key) {
@@ -81,60 +87,76 @@ function radioToFrequency(radio) {
 }
 
 // --- Clamp bounds to OpenCelliD's 4 km² BBOX limit ---
-// Returns a LatLngBounds centred on the original, shrunk if needed.
+// Returns { bounds, clamped }: bounds centred on the original, shrunk if needed.
 function clampBounds(bounds) {
   var MAX_AREA_M2 = 4000000; // 4 km²
-  var center = bounds.getCenter();
-  var south = bounds.getSouth(), north = bounds.getNorth();
-  var west = bounds.getWest(), east = bounds.getEast();
+  var centerLat = (bounds.south + bounds.north) / 2;
+  var centerLng = (bounds.west + bounds.east) / 2;
 
   // Approximate metres per degree at this latitude
   var latLen = 111320; // m per degree latitude (roughly constant)
-  var lngLen = 111320 * Math.cos(center.lat * Math.PI / 180);
+  var lngLen = 111320 * Math.cos(centerLat * Math.PI / 180);
 
-  var height = (north - south) * latLen;
-  var width = (east - west) * lngLen;
+  var height = (bounds.north - bounds.south) * latLen;
+  var width = (bounds.east - bounds.west) * lngLen;
   var area = height * width;
 
-  if (area <= MAX_AREA_M2) return bounds;
+  if (area <= MAX_AREA_M2) return { bounds: bounds, clamped: false };
 
   // Shrink proportionally so area = MAX_AREA_M2
   var scale = Math.sqrt(MAX_AREA_M2 / area);
-  var halfLat = ((north - south) * scale) / 2;
-  var halfLng = ((east - west) * scale) / 2;
+  var halfLat = ((bounds.north - bounds.south) * scale) / 2;
+  var halfLng = ((bounds.east - bounds.west) * scale) / 2;
 
-  return L.latLngBounds(
-    [center.lat - halfLat, center.lng - halfLng],
-    [center.lat + halfLat, center.lng + halfLng]
-  );
+  return {
+    bounds: {
+      south: centerLat - halfLat,
+      west: centerLng - halfLng,
+      north: centerLat + halfLat,
+      east: centerLng + halfLng,
+    },
+    clamped: true,
+  };
 }
 
-// --- Query OpenCelliD ---
+// --- Query OpenCelliD (bounds must already be within the 4 km² limit) ---
 async function queryOpenCelliD(bounds) {
-  // Clamp to API's 4 km² limit
-  bounds = clampBounds(bounds);
-
   // BBOX format: latmin,lonmin,latmax,lonmax (raw commas, no encoding)
-  var bbox = bounds.getSouth() + ',' + bounds.getWest() + ',' +
-             bounds.getNorth() + ',' + bounds.getEast();
+  var bbox = bounds.south + ',' + bounds.west + ',' +
+             bounds.north + ',' + bounds.east;
 
   // Max limit is 50 per OpenCelliD API docs
+  // Never log this URL: it carries the API key.
   var url = 'https://www.opencellid.org/cell/getInArea' +
     '?key=' + encodeURIComponent(OPENCELLID_API_KEY) +
     '&BBOX=' + bbox +
     '&format=json&limit=50';
 
-  console.log('[scan] OpenCelliD request:', url);
-
   var res = await fetch(url);
   if (!res.ok) {
     var errText = await res.text().catch(function () { return ''; });
+    errText = String(errText).slice(0, 200);
     console.error('[scan] OpenCelliD response:', res.status, errText);
-    throw new Error('OpenCelliD error (' + res.status + '): ' + errText);
+    throw new Error('OpenCelliD error (' + res.status + ')' + (errText ? ': ' + errText : ''));
   }
 
   var data = await res.json();
-  var raw = data.cells || [];
+
+  // OpenCelliD reports failures (bad key, quota, bad BBOX) as a 200 with an
+  // { error, code } body. That is a failed scan, not "no towers here".
+  if (!data || typeof data !== 'object') {
+    throw new Error('OpenCelliD returned an unexpected response.');
+  }
+  if (!Array.isArray(data.cells)) {
+    if (data.error != null || data.code != null) {
+      var detail = data.error != null ? String(data.error) : 'code ' + data.code;
+      console.error('[scan] OpenCelliD error:', detail, data.code != null ? '(code ' + data.code + ')' : '');
+      throw new Error('OpenCelliD error: ' + detail.slice(0, 200));
+    }
+    throw new Error('OpenCelliD returned an unexpected response.');
+  }
+
+  var raw = data.cells;
   console.log('[scan] OpenCelliD returned', raw.length, 'cells');
 
   // Normalize OpenCelliD "lon" → "lng" at ingest so downstream code is consistent
@@ -143,6 +165,8 @@ async function queryOpenCelliD(bounds) {
       lat: parseFloat(cell.lat),
       lng: parseFloat(cell.lon)
     });
+  }).filter(function (cell) {
+    return isFinite(cell.lat) && isFinite(cell.lng);
   });
 }
 
@@ -190,10 +214,15 @@ export async function scanViewport(statusCallback) {
   scanning = true;
 
   var map = getMap();
-  var bounds = map.getBounds();
+  // OpenCelliD only answers for areas up to 4 km², so a wide view is scanned
+  // at its centre only. The cache key and the messages reflect what was
+  // actually scanned.
+  var clampedResult = clampBounds(boundsFromMap(map));
+  var bounds = clampedResult.bounds;
+  var areaNote = clampedResult.clamped ? CLAMPED_NOTE : '';
   var cacheKey = getScanCacheKey(bounds);
 
-  statusCallback('scanning', '> QUERYING TOWER DATABASES...');
+  statusCallback('scanning', 'Searching tower databases\u2026');
 
   try {
     // Check cache first
@@ -202,28 +231,26 @@ export async function scanViewport(statusCallback) {
 
     if (cached) {
       cells = cached;
-      statusCallback('scanning', '> USING CACHED DATA (' + cells.length + ' CELLS)');
+      statusCallback('scanning', 'Using saved results (' + cells.length + ' cells)\u2026');
     } else {
       cells = await queryOpenCelliD(bounds);
       setCachedScan(cacheKey, cells);
     }
 
     if (!cells.length) {
-      statusCallback('done', '> NO TOWERS IN DATABASE FOR THIS AREA');
-      showToast('No cell towers found in OpenCelliD for this viewport.', 'warning');
-      scanning = false;
+      statusCallback('done', 'No towers in the database for this area.' + areaNote);
+      showToast('No cell towers found in OpenCelliD for this area.' + areaNote, 'warning');
       return;
     }
 
-    statusCallback('scanning', '> FOUND ' + cells.length + ' CELLS, FILTERING...');
+    statusCallback('scanning', 'Found ' + cells.length + ' cells, checking against the map\u2026');
 
     // Deduplicate against existing pins
     var newCells = await filterAlreadyPinned(cells);
 
     if (!newCells.length) {
-      statusCallback('done', '> ALL ' + cells.length + ' TOWERS ALREADY LOGGED');
-      showToast('All known towers in this area are already pinned.', 'success');
-      scanning = false;
+      statusCallback('done', 'All ' + cells.length + ' known towers here are already on the map.' + areaNote);
+      showToast('All known towers in this area are already on the map.' + areaNote, 'success');
       return;
     }
 
@@ -232,7 +259,8 @@ export async function scanViewport(statusCallback) {
 
     // Enrich top results with OSM data (limit to first 10 to avoid rate limiting)
     var toEnrich = newCells.slice(0, 10);
-    statusCallback('scanning', '> ENRICHING ' + toEnrich.length + ' TOWERS WITH OSM...');
+    statusCallback('scanning', 'Looking up ' + toEnrich.length +
+      (toEnrich.length === 1 ? ' tower' : ' towers') + ' in OpenStreetMap\u2026');
 
     for (var i = 0; i < toEnrich.length; i++) {
       var cell = toEnrich[i];
@@ -246,32 +274,66 @@ export async function scanViewport(statusCallback) {
     }
 
     var total = newCells.length;
-    statusCallback('done', '> ' + total + ' UNLOGGED TOWER(S) FOUND');
-    showToast(total + ' unlogged tower(s) found. Click markers to review.', 'success');
+    var found = total + (total === 1 ? ' new tower found.' : ' new towers found.');
+    statusCallback('done', found + areaNote);
+    showToast(found + ' Select a marker to review it.' + areaNote, 'success');
 
   } catch (err) {
     console.error('[scan] Failed:', err);
-    statusCallback('error', '> SCAN FAILED');
-    showToast(err.message || 'Scan failed. Check console for details.', 'error');
+    statusCallback('error', 'Scan failed');
+    showToast(err.message || 'Scan failed. Please try again.', 'error');
   } finally {
     scanning = false;
   }
 }
 
-// --- Suggestion marker (uses tower SVG at reduced opacity) ---
-function suggestionIcon() {
-  return towerIcon({ status: 'Unknown', verified: false, dispute_flag: false });
+// --- Suggestion markers (distinct "suggested, not yet saved" tower glyph) ---
+function removeSuggestionMarker(marker) {
+  marker.remove();
+  var idx = suggestionMarkers.indexOf(marker);
+  if (idx !== -1) suggestionMarkers.splice(idx, 1);
 }
 
 function addSuggestionMarker(cell, osmTags) {
-  var marker = L.marker([cell.lat, cell.lng], { icon: suggestionIcon() });
+  var map = getMap();
+  var el = towerIcon({ suggestion: true });
+  el.style.cursor = 'pointer';
+  el.setAttribute('role', 'button');
+  el.setAttribute('tabindex', '0');
+  el.setAttribute('aria-label', 'Suggested tower: ' + resolveOperator(cell.mcc, cell.mnc) +
+    (cell.radio ? ' ' + String(cell.radio).toUpperCase() : ''));
 
-  marker.bindPopup(function () {
-    return buildSuggestionPopup(cell, osmTags, marker);
-  }, { maxWidth: Math.min(window.innerWidth - 32, 320), minWidth: 260, className: 'terminal-popup' });
+  var marker = new maplibregl.Marker({ element: el, anchor: 'bottom' })
+    .setLngLat([cell.lng, cell.lat])
+    .addTo(map);
 
-  suggestionLayer.addLayer(marker);
+  function openCard(ev) {
+    // Keep the click from reaching the map (it would close the popup again
+    // or trigger other map click handlers).
+    if (ev) ev.stopPropagation();
+    var popup = showMapPopup(
+      [cell.lng, cell.lat],
+      buildSuggestionPopup(cell, osmTags, marker),
+      { maxWidth: Math.min(window.innerWidth - 32, 320) + 'px' }
+    );
+    // Lift the card above the glyph (the marker is anchored at its bottom).
+    if (popup && typeof popup.setOffset === 'function') popup.setOffset([0, -36]);
+  }
+
+  el.addEventListener('click', openCard);
+  el.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Enter' || ev.key === ' ') {
+      ev.preventDefault();
+      openCard(ev);
+    }
+  });
+
   suggestionMarkers.push(marker);
+}
+
+function titleCase(text) {
+  var s = String(text).replace(/_/g, ' ');
+  return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
 function buildSuggestionPopup(cell, osmTags, marker) {
@@ -283,7 +345,7 @@ function buildSuggestionPopup(cell, osmTags, marker) {
   header.className = 'popup-header suggestion-header';
   var title = document.createElement('span');
   title.className = 'popup-header-title';
-  title.textContent = '> TOWER FOUND IN DATABASE';
+  title.textContent = 'Suggested tower';
   header.appendChild(title);
   container.appendChild(header);
 
@@ -298,37 +360,37 @@ function buildSuggestionPopup(cell, osmTags, marker) {
     grid.appendChild(lbl);
     var val = document.createElement('span');
     val.className = 'data-value';
-    val.textContent = ': ' + value;
+    val.textContent = value;
     grid.appendChild(val);
   }
 
-  addRow('SOURCE', 'OPENCELLID' + (osmTags ? ' + OSM' : ''));
-  addRow('OPERATOR', resolveOperator(cell.mcc, cell.mnc));
-  addRow('RADIO TYPE', (cell.radio || 'UNKNOWN').toUpperCase());
-  addRow('CELL ID', String(cell.cellid || '--'));
+  addRow('Source', 'OpenCelliD' + (osmTags ? ' + OpenStreetMap' : ''));
+  addRow('Operator', resolveOperator(cell.mcc, cell.mnc));
+  addRow('Radio type', cell.radio ? String(cell.radio).toUpperCase() : 'Unknown');
+  addRow('Cell ID', String(cell.cellid || '--'));
 
   if (cell.averageSignalStrength) {
-    addRow('SIGNAL AVG', cell.averageSignalStrength + ' dBm');
+    addRow('Average signal', cell.averageSignalStrength + ' dBm');
   }
   if (cell.samples) {
-    addRow('SAMPLES', cell.samples + ' READINGS');
+    addRow('Samples', cell.samples + (Number(cell.samples) === 1 ? ' reading' : ' readings'));
   }
   if (cell.updated) {
     var lastSeen = new Date(cell.updated * 1000).toISOString().slice(0, 10);
-    addRow('LAST SEEN', lastSeen);
+    addRow('Last seen', lastSeen);
   }
 
-  addRow('LAT', cell.lat.toFixed(5));
-  addRow('LNG', cell.lng.toFixed(5));
+  addRow('Latitude', cell.lat.toFixed(5));
+  addRow('Longitude', cell.lng.toFixed(5));
 
   // OSM enrichment
   if (osmTags) {
     var osmParts = [];
-    if (osmTags['man_made']) osmParts.push(osmTags['man_made'].toUpperCase());
-    if (osmTags['height']) osmParts.push(osmTags['height'] + 'M');
-    if (osmTags['material']) osmParts.push(osmTags['material'].toUpperCase());
-    if (osmParts.length) addRow('OSM MATCH', osmParts.join(' / '));
-    if (osmTags['operator']) addRow('OSM OPERATOR', osmTags['operator'].toUpperCase());
+    if (osmTags['man_made']) osmParts.push(titleCase(osmTags['man_made']));
+    if (osmTags['height']) osmParts.push(osmTags['height'] + ' m');
+    if (osmTags['material']) osmParts.push(titleCase(osmTags['material']));
+    if (osmParts.length) addRow('OpenStreetMap match', osmParts.join(' / '));
+    if (osmTags['operator']) addRow('OpenStreetMap operator', osmTags['operator']);
   }
 
   container.appendChild(grid);
@@ -340,8 +402,10 @@ function buildSuggestionPopup(cell, osmTags, marker) {
   var confirmBtn = document.createElement('button');
   confirmBtn.type = 'button';
   confirmBtn.className = 'suggestion-confirm';
-  confirmBtn.textContent = '[ CONFIRM PIN ]';
+  confirmBtn.textContent = 'Add this tower';
   confirmBtn.addEventListener('click', function () {
+    closeMapPopup();
+    removeSuggestionMarker(marker);
     if (onConfirmCallback) {
       // Build detection object matching expected shape
       var lng = cell.lng;
@@ -366,19 +430,15 @@ function buildSuggestionPopup(cell, osmTags, marker) {
         osm: osmTags || null,
       });
     }
-    suggestionLayer.removeLayer(marker);
-    var idx = suggestionMarkers.indexOf(marker);
-    if (idx !== -1) suggestionMarkers.splice(idx, 1);
   });
 
   var dismissBtn = document.createElement('button');
   dismissBtn.type = 'button';
   dismissBtn.className = 'suggestion-dismiss';
-  dismissBtn.textContent = '[ DISMISS ]';
+  dismissBtn.textContent = 'Dismiss';
   dismissBtn.addEventListener('click', function () {
-    suggestionLayer.removeLayer(marker);
-    var idx = suggestionMarkers.indexOf(marker);
-    if (idx !== -1) suggestionMarkers.splice(idx, 1);
+    closeMapPopup();
+    removeSuggestionMarker(marker);
   });
 
   actions.appendChild(confirmBtn);
@@ -389,6 +449,7 @@ function buildSuggestionPopup(cell, osmTags, marker) {
 }
 
 export function clearSuggestions() {
-  suggestionLayer.clearLayers();
+  suggestionMarkers.forEach(function (marker) { marker.remove(); });
   suggestionMarkers = [];
+  closeMapPopup();
 }

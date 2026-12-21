@@ -17,7 +17,12 @@ export async function getSession() {
 }
 
 export async function signUp(email, password) {
-  const { data, error } = await sb.auth.signUp({ email, password });
+  // The confirmation link comes back to this page, also under a subpath (GitHub Pages)
+  const { data, error } = await sb.auth.signUp({
+    email,
+    password,
+    options: { emailRedirectTo: new URL('./', window.location.href).href },
+  });
   if (error) throw error;
   return data;
 }
@@ -79,16 +84,16 @@ export function rowToPin(row) {
     created_by: row.created_by,
     created_at: row.created_at,
     updated_at: row.updated_at || row.created_at,
-    frequency_ghz: row.frequency_ghz || null,
-    power_dbm: row.power_dbm || null,
+    frequency_ghz: row.frequency_ghz ?? null,
+    power_dbm: row.power_dbm ?? null,
     radius_m: row.radius_m || null,
     cell_type: row.cell_type || null,
     cell_id: row.cell_id || null,
-    measured_rssi_dbm: row.measured_rssi_dbm || null,
+    measured_rssi_dbm: row.measured_rssi_dbm ?? null,
     measurement_device: row.measurement_device || null,
     data_quality_score: row.data_quality_score || 0,
     detection_source: row.detection_source || 'manual',
-    detection_confidence: row.detection_confidence || null,
+    detection_confidence: row.detection_confidence ?? null,
     detection_model: row.detection_model || null,
     confirmed_by_user: row.confirmed_by_user !== false,
     dispute_flag: row.dispute_flag || false,
@@ -228,7 +233,7 @@ export async function fetchComments(pinId) {
     const profileMap = {};
     (profiles || []).forEach(function (p) { profileMap[p.id] = p; });
     comments.forEach(function (c) {
-      c.profiles = profileMap[c.owner_id] || { display_name: 'ANON', role: 'contributor' };
+      c.profiles = profileMap[c.owner_id] || { display_name: 'Anonymous', role: 'contributor' };
     });
   }
   return comments;
@@ -245,7 +250,7 @@ export async function postComment(pinId, body) {
   if (error) throw error;
   // Attach profile
   const { data: profile } = await sb.from('profiles').select('display_name, role').eq('id', uid).single();
-  data.profiles = profile || { display_name: 'ANON', role: 'contributor' };
+  data.profiles = profile || { display_name: 'Anonymous', role: 'contributor' };
   return data;
 }
 

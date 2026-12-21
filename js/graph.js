@@ -12,10 +12,10 @@ let filters = { statuses: {}, showEdges: true, showLabels: true, isolatedOnly: f
 let onOpenPinCallback = null;
 
 const NODE_COLORS = {
-  'Active':            '#00ff88',
-  'Damaged':           '#ff3c3c',
-  'Under Maintenance': '#ffaa00',
-  'Unknown':           '#444444',
+  'Active':            '#3DDC97',
+  'Damaged':           '#FF5C5C',
+  'Under Maintenance': '#FFB224',
+  'Unknown':           '#B8C4DA',
 };
 
 // --- Haversine ---
@@ -47,7 +47,7 @@ function buildGraphData() {
   const nodes = pins.map(function (p) {
     return {
       id: p.id,
-      name: p.name || 'UNNAMED',
+      name: p.name || 'Unnamed tower',
       status: p.status,
       radius_m: p.radius_m || 0,
       lat: p.lat,
@@ -137,7 +137,7 @@ function renderGraph() {
 
   const maxOverlap = Math.max(1, d3.max(currentEdges, function (d) { return d.overlap_m2; }) || 1);
   const edgeThick = d3.scaleLinear().domain([0, maxOverlap]).range([0.5, 6]);
-  const edgeColor = d3.scaleLinear().domain([0, maxOverlap * 0.5, maxOverlap]).range(['#1a1a1a', '#ffaa00', '#ff3c3c']);
+  const edgeColor = d3.scaleLinear().domain([0, maxOverlap * 0.5, maxOverlap]).range(['#1A2438', '#FFB224', '#FF5C5C']);
 
   // Apply filters
   const visibleNodes = currentNodes.filter(function (n) {
@@ -169,9 +169,9 @@ function renderGraph() {
   nodesG.selectAll('circle').remove();
   const node = nodesG.selectAll('circle').data(visibleNodes, function (d) { return d.id; }).join('circle')
     .attr('r', function (d) { return nodeScale(d.radius_m); })
-    .attr('fill', function (d) { return NODE_COLORS[d.status] || '#333'; })
+    .attr('fill', function (d) { return NODE_COLORS[d.status] || '#3A486A'; })
     .attr('stroke', function (d) {
-      if (d.verified) return '#00ff88';
+      if (d.verified) return '#3DDC97';
       if (d.dispute_flag) return '#ff9900';
       return '#2a2a2a';
     })
@@ -201,9 +201,9 @@ function renderGraph() {
   if (filters.showLabels) {
     labelsG.selectAll('text').data(visibleNodes, function (d) { return d.id; }).join('text')
       .text(function (d) { return d.name.toUpperCase().slice(0, 12); })
-      .attr('font-family', 'JetBrains Mono, monospace')
+      .attr('font-family', 'Sofia Sans, system-ui, sans-serif')
       .attr('font-size', '9px')
-      .attr('fill', '#555555')
+      .attr('fill', '#A3B0C9')
       .attr('text-anchor', 'middle')
       .attr('dy', function (d) { return nodeScale(d.radius_m) + 12; });
   }
@@ -217,7 +217,7 @@ function renderGraph() {
     .attr('class', 'pulse-ring')
     .attr('r', function (d) { return nodeScale(d.radius_m) + 4; })
     .attr('fill', 'none')
-    .attr('stroke', '#ff3c3c')
+    .attr('stroke', '#FF5C5C')
     .attr('stroke-width', 1)
     .attr('opacity', 0.6);
 
@@ -257,7 +257,7 @@ function buildFilterBar() {
 
   const statusLabel = document.createElement('span');
   statusLabel.className = 'graph-filter-label';
-  statusLabel.textContent = 'STATUS:';
+  statusLabel.textContent = 'Status:';
   statusRow.appendChild(statusLabel);
 
   PIN_STATUSES.forEach(function (s) {
@@ -282,14 +282,14 @@ function buildFilterBar() {
 
   const showLabel = document.createElement('span');
   showLabel.className = 'graph-filter-label';
-  showLabel.textContent = 'SHOW:';
+  showLabel.textContent = 'Show:';
   showRow.appendChild(showLabel);
 
   const toggles = [
-    { key: 'showEdges', label: 'EDGES', initial: true },
-    { key: 'showLabels', label: 'LABELS', initial: true },
-    { key: 'isolatedOnly', label: 'ISOLATED ONLY', initial: false },
-    { key: 'criticalOnly', label: 'CRITICAL ONLY', initial: false },
+    { key: 'showEdges', label: 'Links', initial: true },
+    { key: 'showLabels', label: 'Names', initial: true },
+    { key: 'isolatedOnly', label: 'Isolated only', initial: false },
+    { key: 'criticalOnly', label: 'Critical only', initial: false },
   ];
 
   toggles.forEach(function (t) {
@@ -328,15 +328,15 @@ function showNodePanel(node) {
   }
 
   addRow('TOWER_ID', node.name);
-  addRow('STATUS', node.status.toUpperCase());
+  addRow('Status', node.status);
 
   const centralityLabel = node.normalizedCentrality > 0.8 ? ' [CRITICAL]' : '';
-  addRow('CENTRALITY', node.normalizedCentrality.toFixed(2) + centralityLabel);
-  addRow('CONNECTIONS', node.centrality + ' TOWERS');
+  addRow('Centrality', node.normalizedCentrality.toFixed(2) + centralityLabel);
+  addRow('Links', node.centrality + (node.centrality === 1 ? ' tower' : ' towers'));
 
-  if (node.frequency_ghz) addRow('FREQUENCY', node.frequency_ghz + ' GHz');
-  if (node.radius_m) addRow('RADIUS', node.radius_m + 'm');
-  if (node.cell_type) addRow('CELL TYPE', node.cell_type.toUpperCase());
+  if (node.frequency_ghz) addRow('Band', node.frequency_ghz + ' GHz');
+  if (node.radius_m) addRow('Reach', node.radius_m + ' m');
+  if (node.cell_type) addRow('Cell type', node.cell_type.toUpperCase());
 
   body.appendChild(grid);
 
@@ -353,7 +353,7 @@ function showNodePanel(node) {
 
     const heading = document.createElement('div');
     heading.className = 'node-panel-subheading';
-    heading.textContent = 'CONNECTED TO:';
+    heading.textContent = 'Connected to:';
     section.appendChild(heading);
 
     connected.forEach(function (e) {
@@ -366,7 +366,7 @@ function showNodePanel(node) {
       const row = document.createElement('div');
       row.className = 'node-panel-conn-row';
       const dot = document.createElement('span');
-      dot.style.color = NODE_COLORS[other.status] || '#444';
+      dot.style.color = NODE_COLORS[other.status] || '#B8C4DA';
       dot.textContent = '\u25CF ';
       row.appendChild(dot);
       const txt = document.createTextNode(other.name.toUpperCase().slice(0, 20) + '  [' + other.status.toUpperCase() + ']');
@@ -380,7 +380,7 @@ function showNodePanel(node) {
   const openBtn = document.createElement('button');
   openBtn.type = 'button';
   openBtn.className = 'node-panel-open-btn';
-  openBtn.textContent = '[ > OPEN PIN ]';
+  openBtn.textContent = 'Show on the map';
   openBtn.addEventListener('click', function () {
     if (onOpenPinCallback) onOpenPinCallback(node.id);
   });

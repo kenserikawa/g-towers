@@ -1,94 +1,14 @@
-import { toggleCoverage, isCoverageVisible } from './map.js';
+import { toggleCoverage, isCoverageVisible, BASE_STYLES, setBaseStyle, getBaseStyleId } from './map.js';
 import { toggleEMF, isEMFVisible } from './emf.js';
 import { snapToLocation, getGeoStatus, getUserLatLng } from './geolocation.js';
-import { togglePanel as toggleLeaderboard } from './leaderboard.js';
 import { buildWeatherPanelSection, setWeatherPanelRef, setWeatherMetric, forceRefreshWeather, refreshWeather } from './weather.js';
 
-// Tile provider registry — all free, no API keys required.
-// CARTO basemaps now require an API key, so we use Esri's Canvas basemaps:
-// a base layer plus a transparent place-name ("Reference") layer on top.
-// Esri Canvas has no data past zoom 16; Leaflet upscales beyond that.
-const ESRI_CANVAS = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/';
-const ESRI_ATTRIBUTION = 'Tiles &copy; <a href="https://www.esri.com/">Esri</a> &mdash; Esri, HERE, Garmin, &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+// Base map styles live in map.js (OpenFreeMap vector styles, no API key).
+const PROVIDERS = BASE_STYLES;
 
-const PROVIDERS = [
-  {
-    id: 'light',
-    label: 'Minimal',
-    url: ESRI_CANVAS + 'World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',
-    labelsUrl: ESRI_CANVAS + 'World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
-    attribution: ESRI_ATTRIBUTION,
-    maxNativeZoom: 16,
-    maxZoom: 20,
-  },
-  {
-    id: 'dark',
-    label: 'Dark',
-    url: ESRI_CANVAS + 'World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
-    labelsUrl: ESRI_CANVAS + 'World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
-    attribution: ESRI_ATTRIBUTION,
-    maxNativeZoom: 16,
-    maxZoom: 20,
-  },
-];
+function getSavedProviderId() { return getBaseStyleId(); }
 
-const DEFAULT_PROVIDER_ID = 'dark';
-// Choices saved before the switch away from CARTO
-const LEGACY_PROVIDER_IDS = { 'carto-light': 'light', 'carto-dark': 'dark' };
-
-const STORAGE_KEY = 'g-towers-tile-provider';
-let currentBaseLayer = null;
-let currentLabelsLayer = null;
-
-function getSavedProviderId() {
-  const saved = localStorage.getItem(STORAGE_KEY);
-  const id = LEGACY_PROVIDER_IDS[saved] || saved;
-  const exists = PROVIDERS.some(function (p) { return p.id === id; });
-  return exists ? id : DEFAULT_PROVIDER_ID;
-}
-
-// Place names sit above base tiles (and other tile overlays such as rain),
-// but below vector overlays (400) and markers (600). Clicks pass through.
-function getLabelsPane(map) {
-  if (!map.getPane('labels')) {
-    const pane = map.createPane('labels');
-    pane.style.zIndex = 250;
-    pane.style.pointerEvents = 'none';
-  }
-  return 'labels';
-}
-
-function setProvider(map, providerId) {
-  const provider = PROVIDERS.find(function (p) { return p.id === providerId; })
-    || PROVIDERS.find(function (p) { return p.id === DEFAULT_PROVIDER_ID; });
-
-  if (currentBaseLayer) {
-    map.removeLayer(currentBaseLayer);
-  }
-  if (currentLabelsLayer) {
-    map.removeLayer(currentLabelsLayer);
-    currentLabelsLayer = null;
-  }
-
-  currentBaseLayer = L.tileLayer(provider.url, {
-    attribution: provider.attribution,
-    maxZoom: provider.maxZoom,
-    maxNativeZoom: provider.maxNativeZoom,
-  });
-  currentBaseLayer.addTo(map);
-  currentBaseLayer.bringToBack();
-
-  if (provider.labelsUrl) {
-    currentLabelsLayer = L.tileLayer(provider.labelsUrl, {
-      pane: getLabelsPane(map),
-      maxZoom: provider.maxZoom,
-      maxNativeZoom: provider.maxNativeZoom,
-    });
-    currentLabelsLayer.addTo(map);
-  }
-
-  localStorage.setItem(STORAGE_KEY, provider.id);
-}
+function setProvider(map, providerId) { setBaseStyle(providerId); }
 
 function buildSwitcherUI(map) {
   const saved = getSavedProviderId();
@@ -113,14 +33,14 @@ function buildSwitcherUI(map) {
   // Title
   const title = document.createElement('div');
   title.className = 'tile-switcher-title';
-  title.textContent = '> MAP LAYER';
+  title.textContent = 'Map style';
   panel.appendChild(title);
 
   function updateActive(activeId) {
     optionEls.forEach(function (item) {
       const isActive = item.dataset.id === activeId;
       item.el.classList.toggle('active', isActive);
-      item.indicator.textContent = isActive ? '[\u25CF]' : '[\u25CB]';
+      item.indicator.textContent = isActive ? '' : '';
     });
   }
 
@@ -137,7 +57,7 @@ function buildSwitcherUI(map) {
 
     const indicator = document.createElement('span');
     indicator.className = 'tile-option-indicator';
-    indicator.textContent = provider.id === saved ? '[\u25CF]' : '[\u25CB]';
+    indicator.textContent = provider.id === saved ? '' : '';
 
     const label = document.createElement('span');
     label.className = 'tile-option-label';
@@ -164,13 +84,16 @@ function buildSwitcherUI(map) {
 
   // Coverage toggle
   const covRow = document.createElement('div');
-  covRow.className = 'tile-option active';
+  covRow.className = 'tile-option tile-switch active';
+  covRow.setAttribute('role', 'switch');
+  covRow.setAttribute('aria-checked', 'true');
+  covRow.tabIndex = 0;
   const covIndicator = document.createElement('span');
   covIndicator.className = 'tile-option-indicator';
-  covIndicator.textContent = '[\u25CF]';
+  covIndicator.textContent = '';
   const covLabel = document.createElement('span');
   covLabel.className = 'tile-option-label';
-  covLabel.textContent = 'Coverage';
+  covLabel.textContent = 'Coverage rings';
   covRow.appendChild(covIndicator);
   covRow.appendChild(covLabel);
   panel.appendChild(covRow);
@@ -178,7 +101,8 @@ function buildSwitcherUI(map) {
   covRow.addEventListener('click', function () {
     const visible = toggleCoverage();
     covRow.classList.toggle('active', visible);
-    covIndicator.textContent = visible ? '[\u25CF]' : '[\u25CB]';
+    covRow.setAttribute('aria-checked', visible ? 'true' : 'false');
+    covIndicator.textContent = visible ? '' : '';
   });
 
   // Divider 2
@@ -189,18 +113,21 @@ function buildSwitcherUI(map) {
   // EMF title
   const emfTitle = document.createElement('div');
   emfTitle.className = 'tile-switcher-title';
-  emfTitle.textContent = '> EMF EXPOSURE';
+  emfTitle.textContent = 'Estimated exposure';
   panel.appendChild(emfTitle);
 
   // EMF toggle
   const emfRow = document.createElement('div');
-  emfRow.className = 'tile-option';
+  emfRow.className = 'tile-option tile-switch';
+  emfRow.setAttribute('role', 'switch');
+  emfRow.setAttribute('aria-checked', 'false');
+  emfRow.tabIndex = 0;
   const emfIndicator = document.createElement('span');
   emfIndicator.className = 'tile-option-indicator';
-  emfIndicator.textContent = '[\u25CB]';
+  emfIndicator.textContent = '';
   const emfLabel = document.createElement('span');
   emfLabel.className = 'tile-option-label';
-  emfLabel.textContent = 'Heatmap';
+  emfLabel.textContent = 'Exposure heatmap';
   emfRow.appendChild(emfIndicator);
   emfRow.appendChild(emfLabel);
   panel.appendChild(emfRow);
@@ -208,7 +135,8 @@ function buildSwitcherUI(map) {
   emfRow.addEventListener('click', function () {
     const visible = toggleEMF();
     emfRow.classList.toggle('active', visible);
-    emfIndicator.textContent = visible ? '[\u25CF]' : '[\u25CB]';
+    emfRow.setAttribute('aria-checked', visible ? 'true' : 'false');
+    emfIndicator.textContent = visible ? '' : '';
     emfLegend.style.display = visible ? 'block' : 'none';
   });
 
@@ -224,9 +152,9 @@ function buildSwitcherUI(map) {
   const legendLabels = document.createElement('div');
   legendLabels.className = 'emf-legend-labels';
   const lLow = document.createElement('span');
-  lLow.textContent = 'LOW';
+  lLow.textContent = 'Lower';
   const lHigh = document.createElement('span');
-  lHigh.textContent = 'CRITICAL';
+  lHigh.textContent = 'Higher';
   legendLabels.appendChild(lLow);
   legendLabels.appendChild(lHigh);
   emfLegend.appendChild(legendLabels);
@@ -241,12 +169,12 @@ function buildSwitcherUI(map) {
   // MY LOCATION section
   var geoTitle = document.createElement('div');
   geoTitle.className = 'tile-switcher-title';
-  geoTitle.textContent = '> MY LOCATION';
+  geoTitle.textContent = 'My location';
   panel.appendChild(geoTitle);
 
   var geoStatusRow = document.createElement('div');
   geoStatusRow.className = 'geo-status-row';
-  geoStatusRow.textContent = 'STATUS : [\u25CB PENDING]';
+  geoStatusRow.textContent = 'Waiting for your position\u2026';
   panel.appendChild(geoStatusRow);
 
   var geoAccuracyRow = document.createElement('div');
@@ -257,39 +185,10 @@ function buildSwitcherUI(map) {
   var geoSnapBtn = document.createElement('button');
   geoSnapBtn.type = 'button';
   geoSnapBtn.className = 'geo-snap-btn';
-  geoSnapBtn.textContent = '> SNAP TO LOCATION';
+  geoSnapBtn.textContent = 'Go to my location';
   geoSnapBtn.style.display = 'none';
   geoSnapBtn.addEventListener('click', function () { snapToLocation(); });
   panel.appendChild(geoSnapBtn);
-
-  // Divider 4
-  var divider4 = document.createElement('div');
-  divider4.className = 'tile-switcher-divider';
-  panel.appendChild(divider4);
-
-  // LEADERBOARD section
-  var lbTitle = document.createElement('div');
-  lbTitle.className = 'tile-switcher-title';
-  lbTitle.textContent = '> LEADERBOARD';
-  panel.appendChild(lbTitle);
-
-  var lbRow = document.createElement('div');
-  lbRow.className = 'tile-option';
-  var lbIndicator = document.createElement('span');
-  lbIndicator.className = 'tile-option-indicator';
-  lbIndicator.textContent = '[\u25CB]';
-  var lbLabel = document.createElement('span');
-  lbLabel.className = 'tile-option-label';
-  lbLabel.textContent = 'Rankings';
-  lbRow.appendChild(lbIndicator);
-  lbRow.appendChild(lbLabel);
-  panel.appendChild(lbRow);
-
-  lbRow.addEventListener('click', function () {
-    var visible = toggleLeaderboard();
-    lbRow.classList.toggle('active', visible);
-    lbIndicator.textContent = visible ? '[\u25CF]' : '[\u25CB]';
-  });
 
   // Store refs for external status updates
   switcher._geoStatusRow = geoStatusRow;
@@ -322,7 +221,7 @@ function buildSwitcherUI(map) {
   var shareAreaBtn = document.createElement('button');
   shareAreaBtn.type = 'button';
   shareAreaBtn.className = 'geo-snap-btn';
-  shareAreaBtn.textContent = '> SHARE VISIBLE AREA';
+  shareAreaBtn.textContent = 'Share this view';
   shareAreaBtn.addEventListener('click', function () {
     var bounds = map.getBounds();
     var bbox = [
@@ -333,10 +232,14 @@ function buildSwitcherUI(map) {
     ].join(',');
     // Relative to the current page, so it also works under a subpath (GitHub Pages)
     var url = new URL('share.html#/share/area?bbox=' + bbox, window.location.href).href;
+    if (navigator.share) {
+      navigator.share({ title: 'Tower Survey', text: 'Cell towers in this area', url: url }).catch(function () { /* dismissed */ });
+      return;
+    }
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(url).then(function () {
-        shareAreaBtn.textContent = '> LINK COPIED';
-        setTimeout(function () { shareAreaBtn.textContent = '> SHARE VISIBLE AREA'; }, 2000);
+        shareAreaBtn.textContent = 'Link copied';
+        setTimeout(function () { shareAreaBtn.textContent = 'Share this view'; }, 2000);
       });
     } else {
       var ta = document.createElement('textarea');
@@ -346,8 +249,8 @@ function buildSwitcherUI(map) {
       ta.select();
       document.execCommand('copy');
       ta.remove();
-      shareAreaBtn.textContent = '> LINK COPIED';
-      setTimeout(function () { shareAreaBtn.textContent = '> SHARE VISIBLE AREA'; }, 2000);
+      shareAreaBtn.textContent = 'Link copied';
+      setTimeout(function () { shareAreaBtn.textContent = 'Share this view'; }, 2000);
     }
   });
   panel.appendChild(shareAreaBtn);
@@ -361,18 +264,24 @@ function buildSwitcherUI(map) {
   logoutBtn.type = 'button';
   logoutBtn.id = 'logoutBtn';
   logoutBtn.className = 'logout-btn';
-  logoutBtn.textContent = '[ SIGN OUT ]';
+  logoutBtn.textContent = 'Sign out';
   logoutBtn.style.display = 'none';
   panel.appendChild(logoutBtn);
 
   switcher.appendChild(panel);
 
-  if (window.innerWidth >= 768) {
-    panel.classList.add('open');
-  }
 
   toggle.addEventListener('click', function () {
     panel.classList.toggle('open');
+  });
+
+  // Rows are divs: make them reachable and operable from the keyboard
+  panel.querySelectorAll('.tile-option').forEach(function (row) {
+    if (!row.hasAttribute('tabindex')) row.tabIndex = 0;
+    if (!row.hasAttribute('role')) row.setAttribute('role', 'button');
+    row.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); row.click(); }
+    });
   });
 
   document.body.appendChild(switcher);
@@ -382,7 +291,7 @@ function buildSwitcherUI(map) {
 let switcherEl = null;
 
 export function initTileSwitcher(map) {
-  setProvider(map, getSavedProviderId());
+  // The map is created with the saved style already (see initMap).
   buildSwitcherUI(map);
 }
 
@@ -397,14 +306,14 @@ export function updateGeoStatusUI(status, userLatLng) {
   var snapBtn = switcherEl._geoSnapBtn;
 
   if (status === 'active') {
-    statusRow.textContent = 'STATUS : [\u25CF ACTIVE]';
+    statusRow.textContent = 'Position found';
     statusRow.className = 'geo-status-row geo-status-active';
     snapBtn.style.display = 'block';
     if (userLatLng && userLatLng.accuracy != null) {
-      accuracyRow.textContent = 'ACCURACY: \u00B1' + Math.round(userLatLng.accuracy) + 'm';
+      accuracyRow.textContent = 'Accurate to \u00B1' + Math.round(userLatLng.accuracy) + ' m';
     }
   } else if (status === 'unavailable') {
-    statusRow.textContent = 'STATUS : [\u25CB UNAVAILABLE]';
+    statusRow.textContent = 'Position unavailable. Allow location access to see where you are.';
     statusRow.className = 'geo-status-row geo-status-unavailable';
     snapBtn.style.display = 'none';
     accuracyRow.textContent = '';

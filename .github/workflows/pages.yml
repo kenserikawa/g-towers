@@ -38,7 +38,7 @@ jobs:
             exit 1
           fi
           mkdir _site
-          cp -r index.html share.html sw.js emf-worker.js css js _site/
+          cp -r index.html share.html sw.js emf-worker.js manifest.webmanifest css js icons _site/
           rm -f _site/js/env.example.js
           node -e '
             const env = {

@@ -2,7 +2,7 @@ import { DEFAULT_STATUS, PIN_STATUSES, FREQUENCY_BANDS, CELL_TYPES } from './con
 import { UI, showToast, showConfirm, showLoading, hideLoading } from './ui.js';
 import { createPin, updatePin, deletePin as dbDeletePin, refreshPin, uploadPhoto, deletePhotos, deletePhotoFiles, photoPublicUrl, getCurrentUserId } from './db.js';
 import { getPendingPhotos, setPendingPhotos, clearPendingPhotos, processNewFiles, renderPhotoPreview } from './photos.js';
-import { addMarkerToMap, removeMarker, removeCoverageCircle, addCoverageCircle, getMap, buildPopupElement } from './map.js';
+import { addMarkerToMap, removeMarker, removeCoverageCircle, addCoverageCircle, buildPopupElement, selectTower } from './map.js';
 import { openLightbox } from './lightbox.js';
 import { putCachedPin, deleteCachedPin } from './cache.js';
 import { refreshEMF } from './emf.js';
@@ -16,12 +16,12 @@ const GUIDE_SEEN_KEY = '5g_measurement_guide_seen';
 
 // --- Data quality calculation ---
 const DATA_QUALITY_FIELDS = [
-  { key: 'frequency_ghz',       label: 'FREQUENCY BAND',    weight: 25 },
-  { key: 'power_dbm',           label: 'POWER',             weight: 20 },
-  { key: 'radius_m',            label: 'RADIUS',            weight: 15 },
-  { key: 'cell_id',             label: 'CELL ID',           weight: 15 },
-  { key: 'measured_rssi_dbm',   label: 'RSSI',              weight: 15 },
-  { key: 'measurement_device',  label: 'MEASUREMENT DEVICE', weight: 10 },
+  { key: 'frequency_ghz',       label: 'Frequency band',    weight: 25 },
+  { key: 'power_dbm',           label: 'Power',             weight: 20 },
+  { key: 'radius_m',            label: 'Reach',            weight: 15 },
+  { key: 'cell_id',             label: 'Cell ID',           weight: 15 },
+  { key: 'measured_rssi_dbm',   label: 'Measured signal',              weight: 15 },
+  { key: 'measurement_device',  label: 'Measuring device', weight: 10 },
 ];
 
 export function calculateDataQuality(pin) {
@@ -31,15 +31,16 @@ export function calculateDataQuality(pin) {
 }
 
 export function dataQualityLabel(score) {
-  if (score >= 86) return { label: 'VERIFIED DATA', color: '#00ff88' };
-  if (score >= 61) return { label: 'GOOD', color: '#00cc66' };
-  if (score >= 31) return { label: 'PARTIAL DATA', color: '#ffaa00' };
-  return { label: 'VISUAL ONLY', color: '#555555' };
+  if (score >= 86) return { label: 'Verified data', color: '#3DDC97' };
+  if (score >= 61) return { label: 'Good data', color: '#7FE3B8' };
+  if (score >= 31) return { label: 'Partial data', color: '#FFB224' };
+  return { label: 'Visual only', color: '#A3B0C9' };
 }
 
 export function getPinsCache() { return pinsCache; }
 
 export function getEditingId() { return editingId; }
+export function isSaving() { return saving; }
 
 // --- Populate dropdowns from config ---
 export function initDropdowns() {
@@ -78,7 +79,7 @@ export function initDropdowns() {
   // Signal section collapse toggle
   UI.signalToggle.addEventListener('click', function () {
     const open = UI.signalFields.classList.toggle('open');
-    UI.signalToggle.textContent = open ? '> SIGNAL PARAMETERS [-]' : '> SIGNAL PARAMETERS [+]';
+    UI.signalToggle.textContent = open ? 'Signal data' : 'Signal data';
   });
 
   // Measurement guide modal buttons
@@ -87,7 +88,7 @@ export function initDropdowns() {
     UI.measureGuideModal.classList.remove('active');
     // Auto-expand signal params since user has data
     UI.signalFields.classList.add('open');
-    UI.signalToggle.textContent = '> SIGNAL PARAMETERS [-]';
+    UI.signalToggle.textContent = 'Signal data';
   });
   UI.guideSkip.addEventListener('click', function () {
     localStorage.setItem(GUIDE_SEEN_KEY, 'true');
@@ -113,7 +114,7 @@ export function initDropdowns() {
   var howto = document.getElementById('measureHowto');
   howto.addEventListener('toggle', function () {
     var summary = howto.querySelector('summary');
-    summary.textContent = howto.open ? '> HOW TO MEASURE SIGNAL DATA [-]' : '> HOW TO MEASURE SIGNAL DATA [+]';
+    summary.textContent = howto.open ? 'How to measure these' : 'How to measure these';
   });
 }
 
@@ -151,7 +152,7 @@ function updateDataQualityUI() {
     var has = !!pin[f.key];
     var div = document.createElement('div');
     div.className = has ? 'dq-item dq-item-ok' : 'dq-item dq-item-missing';
-    var icon = has ? '[✓]' : '[○]';
+    var icon = has ? '\u2713' : '\u2013';
     var suffix = has ? '— provided' : '— missing  (+' + f.weight + '%)';
     div.textContent = icon + ' ' + f.label + ' ' + suffix;
     UI.dataQualityChecklist.appendChild(div);
@@ -172,7 +173,7 @@ export function openModal(pin, lat, lng, prefill) {
   editingId = pin ? pin.id : null;
 
   const isDetection = !pin && detectionPrefill;
-  UI.modalTitle.textContent = pin ? '> EDIT TOWER PIN' : (isDetection ? '> CONFIRM DETECTED PIN' : '> ADD TOWER PIN');
+  UI.modalTitle.textContent = pin ? 'Edit tower' : (isDetection ? 'Add the detected tower' : 'Add a tower');
   UI.pinId.value = pin ? pin.id : '';
 
   // Fix: explicit null check instead of || to handle lat=0 / lng=0
@@ -185,7 +186,7 @@ export function openModal(pin, lat, lng, prefill) {
   UI.deleteBtn.style.display = pin ? 'block' : 'none';
   UI.pinPhotos.value = '';
   UI.saveBtn.disabled = false;
-  UI.saveBtn.textContent = isDetection ? '[ CONFIRM & SAVE ]' : '[ SAVE PIN ]';
+  UI.saveBtn.textContent = isDetection ? 'Save tower' : 'Save tower';
 
   // Signal parameters — populate from pin data or detection prefill
   UI.pinFrequency.value = pin && pin.frequency_ghz ? String(pin.frequency_ghz) : (isDetection && detectionPrefill.frequency_ghz ? String(detectionPrefill.frequency_ghz) : '');
@@ -198,13 +199,13 @@ export function openModal(pin, lat, lng, prefill) {
 
   // Collapse signal section by default
   UI.signalFields.classList.remove('open');
-  UI.signalToggle.textContent = '> SIGNAL PARAMETERS [+]';
+  UI.signalToggle.textContent = 'Signal data';
   // Auto-expand if pin has signal data or detection has enriched data
   var hasSignalData = pin && (pin.frequency_ghz || pin.radius_m || pin.cell_id || pin.measured_rssi_dbm);
   var hasDetectionData = isDetection && (detectionPrefill.cell_type || detectionPrefill.cell_id || detectionPrefill.frequency_ghz);
   if (hasSignalData || hasDetectionData) {
     UI.signalFields.classList.add('open');
-    UI.signalToggle.textContent = '> SIGNAL PARAMETERS [-]';
+    UI.signalToggle.textContent = 'Signal data';
   }
 
   // Update data quality UI for existing pin data
@@ -237,7 +238,6 @@ export function editPin(id) {
   if (!pin) return;
   const userId = getCurrentUserId();
   if (!userId || pin.created_by !== userId) return;
-  getMap().closePopup();
   openModal(pin);
 }
 
@@ -276,7 +276,7 @@ function showFieldErrors(errors) {
     const targetField = err.field || 'global';
     const el = document.querySelector('.field-error[data-field="' + targetField + '"]');
     if (el) {
-      el.textContent = '> ' + err.message;
+      el.textContent = err.message;
       // Highlight the parent form-group
       const group = el.closest('.form-group');
       if (group) group.classList.add('has-error');
@@ -291,7 +291,7 @@ export async function handleSave(e) {
   clearFieldErrors();
   saving = true;
   UI.saveBtn.disabled = true;
-  UI.saveBtn.textContent = '[ SAVING... ]';
+  UI.saveBtn.textContent = 'Saving…';
 
   try {
     const freqVal = UI.pinFrequency.value;
@@ -333,12 +333,13 @@ export async function handleSave(e) {
     if (validationErrors.length) {
       showFieldErrors(validationErrors);
       UI.saveBtn.disabled = false;
-      UI.saveBtn.textContent = '[ SAVE PIN ]';
+      UI.saveBtn.textContent = 'Save tower';
       saving = false;
       return false;
     }
 
     let pinId;
+    let createdNow = false;
 
     if (editingId) {
       await updatePin(editingId, pinData);
@@ -356,19 +357,24 @@ export async function handleSave(e) {
       }
     } else {
       pinId = await createPin(pinData);
+      // From here on this is an edit: if a photo fails and the user presses
+      // Save again, the tower is updated instead of created a second time.
+      editingId = pinId;
+      createdNow = true;
     }
 
     // Upload new photos with per-photo progress
     const pending = getPendingPhotos();
     const newPhotos = pending.filter(function (p) { return p.isNew; });
-    console.log('[save] pendingPhotos total:', pending.length, 'new:', newPhotos.length);
     const uploadedPhotos = []; // track successful uploads for fallback
     for (let i = 0; i < newPhotos.length; i++) {
-      UI.saveBtn.textContent = '[ UPLOADING ' + (i + 1) + '/' + newPhotos.length + '... ]';
-      console.log('[save] uploading photo', i, 'blob size:', newPhotos[i].blob ? newPhotos[i].blob.size : 'NO BLOB');
+      UI.saveBtn.textContent = 'Uploading ' + (i + 1) + '/' + newPhotos.length + '... ]';
       const result = await uploadPhoto(pinId, newPhotos[i].blob, i);
-      console.log('[save] upload success:', result);
       uploadedPhotos.push(result);
+      // Uploaded: a retry must not send it again.
+      newPhotos[i].isNew = false;
+      newPhotos[i].dbId = result.dbId;
+      newPhotos[i].path = result.path;
     }
 
     // Refresh from DB to get authoritative state
@@ -401,6 +407,7 @@ export async function handleSave(e) {
         measurement_device: pinData.measurement_device,
         data_quality_score: pinData.data_quality_score,
         created_at: pinsCache[pinId] ? pinsCache[pinId].created_at : new Date().toISOString(),
+        created_by: pinsCache[pinId] ? pinsCache[pinId].created_by : getCurrentUserId(),
         photos: keptPhotos.concat(newPhotoEntries),
       };
     }
@@ -409,6 +416,8 @@ export async function handleSave(e) {
     putCachedPin(pin);
     refreshEMF();
     closeModal();
+    showToast(createdNow ? 'Tower added.' : 'Changes saved.', 'success');
+    selectTower(pin.id, { zoom: 15.5 });
 
   } catch (err) {
     console.error('Save failed:', err);
@@ -420,7 +429,7 @@ export async function handleSave(e) {
       showToast(parsed.message, 'error');
     }
     UI.saveBtn.disabled = false;
-    UI.saveBtn.textContent = '[ SAVE PIN ]';
+    UI.saveBtn.textContent = 'Save tower';
   } finally {
     saving = false;
   }
@@ -431,7 +440,7 @@ export async function handleSave(e) {
 // --- Delete handler (custom confirm, not native confirm()) ---
 export async function handleDelete() {
   if (!editingId || saving) return;
-  const confirmed = await showConfirm('Delete this pin and all its photos?');
+  const confirmed = await showConfirm('Delete this tower and all its photos?');
   if (!confirmed) return;
 
   saving = true;

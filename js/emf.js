@@ -1,31 +1,25 @@
-import { getMap } from './map.js';
+import { getMap, onMapStyleReady, showMapPopup, closeMapPopup } from './map.js';
 import { getPinsCache } from './modal.js';
 
-let heatLayer = null;
+const SOURCE_ID = 'emf';
+const LAYER_ID = 'emf-heat';
+
 let emfVisible = false;
-let worker = null;
 let disclaimerEl = null;
 let onMapClickHandler = null;
+let styleHookRegistered = false;
+let emfPopup = null;
 
-const GRADIENT = {
-  0.0: '#0a0a0a',
-  0.2: '#003300',
-  0.4: '#00ff88',
-  0.6: '#ffaa00',
-  0.8: '#ff5500',
-  1.0: '#ff0000',
-};
-
-// --- Physics helpers (for point inspection on main thread) ---
+// --- Physics helpers ---
 function dBmToWatts(dBm) {
   return Math.pow(10, (dBm - 30) / 10);
 }
 
-function getAttenuation(ghz) {
-  if (ghz <= 1) return 0.85;
-  if (ghz <= 6) return 1.0;
-  if (ghz <= 30) return 1.6;
-  return 2.1;
+// ICNIRP (2020) general-public reference level for power density, in W/m².
+function referenceLevel(ghz) {
+  if (ghz < 0.4) return 2;
+  if (ghz <= 2) return (ghz * 1000) / 200;
+  return 10;
 }
 
 function haversineDistance(lat1, lng1, lat2, lng2) {
@@ -38,21 +32,34 @@ function haversineDistance(lat1, lng1, lat2, lng2) {
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+// Number, or null when the field is missing/blank/not numeric.
+// `!= null` rather than truthiness so a valid 0 dBm is kept.
+function toNumber(value) {
+  if (value == null || value === '') return null;
+  const n = Number(value);
+  return isFinite(n) ? n : null;
+}
+
 // --- Get all pins and split into active (with signal data) vs incomplete ---
 function getActiveTowers() {
-  const cache = getPinsCache();
+  const cache = getPinsCache() || {};
   const active = [];
   const incomplete = [];
   Object.keys(cache).forEach(function (id) {
     const p = cache[id];
-    if (p.power_dbm && p.frequency_ghz) {
+    if (!p) return;
+    const power = toNumber(p.power_dbm);
+    const freq = toNumber(p.frequency_ghz);
+    const lat = toNumber(p.lat);
+    const lng = toNumber(p.lng);
+    if (power != null && freq != null && freq > 0 && lat != null && lng != null) {
       active.push({
         id: p.id,
-        lat: p.lat,
-        lng: p.lng,
-        power_dbm: p.power_dbm,
-        frequency_ghz: p.frequency_ghz,
-        radius_m: p.radius_m || 1000,
+        lat: lat,
+        lng: lng,
+        power_dbm: power,
+        frequency_ghz: freq,
+        radius_m: toNumber(p.radius_m) || 1000,
         name: p.name,
       });
     } else {
@@ -62,102 +69,158 @@ function getActiveTowers() {
   return { active: active, incomplete: incomplete };
 }
 
-// --- Build heatmap from tower data (no viewport dependency) ---
+function buildFeatureCollection(active) {
+  return {
+    type: 'FeatureCollection',
+    features: active.map(function (t) {
+      return {
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: [t.lng, t.lat] },
+        properties: {
+          power: dBmToWatts(t.power_dbm), // watts
+          radius_m: t.radius_m,
+        },
+      };
+    }),
+  };
+}
+
+// --- Heatmap layer (one point per tower, styled by zoom expressions) ---
+function firstSymbolLayerId(map) {
+  const style = map.getStyle();
+  const layers = (style && style.layers) || [];
+  for (let i = 0; i < layers.length; i++) {
+    if (layers[i].type === 'symbol') return layers[i].id;
+  }
+  return undefined;
+}
+
+function ensureHeatLayer(map) {
+  if (!emfVisible || !map) return;
+  const data = buildFeatureCollection(getActiveTowers().active);
+
+  if (!map.getSource(SOURCE_ID)) {
+    map.addSource(SOURCE_ID, { type: 'geojson', data: data });
+  } else {
+    map.getSource(SOURCE_ID).setData(data);
+  }
+
+  if (!map.getLayer(LAYER_ID)) {
+    map.addLayer({
+      id: LAYER_ID,
+      type: 'heatmap',
+      source: SOURCE_ID,
+      paint: {
+        'heatmap-weight': [
+          'interpolate', ['linear'], ['get', 'power'],
+          0, 0,
+          20, 0.5,
+          200, 1,
+        ],
+        'heatmap-radius': [
+          'interpolate', ['linear'], ['zoom'],
+          10, 8,
+          14, 40,
+          17, 120,
+        ],
+        'heatmap-intensity': [
+          'interpolate', ['linear'], ['zoom'],
+          8, 0.6,
+          14, 1,
+          17, 1.6,
+        ],
+        'heatmap-color': [
+          'interpolate', ['linear'], ['heatmap-density'],
+          0, 'rgba(59, 15, 112, 0)',
+          0.15, '#3b0f70',
+          0.4, '#b5367a',
+          0.7, '#fb8861',
+          1, '#fcfdbf',
+        ],
+        'heatmap-opacity': 0.75,
+      },
+    }, firstSymbolLayerId(map)); // keep map labels readable above the heat
+  }
+}
+
+function removeHeatLayer(map) {
+  try {
+    if (map.getLayer(LAYER_ID)) map.removeLayer(LAYER_ID);
+    if (map.getSource(SOURCE_ID)) map.removeSource(SOURCE_ID);
+  } catch (e) {
+    // Style is mid-switch: the layer and source are gone with the old style.
+  }
+}
+
 function renderHeatmap() {
   if (!emfVisible) return;
-
   const map = getMap();
   const { active, incomplete } = getActiveTowers();
-  const totalPins = active.length + incomplete.length;
 
-  if (!active.length) {
-    if (heatLayer) { map.removeLayer(heatLayer); heatLayer = null; }
-    updateDisclaimer(0, totalPins);
-    return;
+  try {
+    ensureHeatLayer(map);
+  } catch (e) {
+    // Style not loaded yet — the onMapStyleReady hook adds the layer later.
   }
-
-  if (!worker) {
-    worker = new Worker('./emf-worker.js');
-    worker.onmessage = function (e) {
-      const data = e.data;
-      if (!data.points.length || !emfVisible) return;
-
-      const maxScore = data.maxScore || 1;
-      const normalized = data.points.map(function (p) {
-        return [p[0], p[1], p[2] / maxScore];
-      });
-
-      if (heatLayer) map.removeLayer(heatLayer);
-      heatLayer = L.heatLayer(normalized, {
-        radius: getRadiusForZoom(map.getZoom()),
-        blur: getBlurForZoom(map.getZoom()),
-        maxZoom: 18,
-        max: 1.0,
-        minOpacity: 0.15,
-        gradient: GRADIENT,
-      }).addTo(map);
-    };
-  }
-
-  // Send only tower data — no viewport bounds
-  worker.postMessage({ towers: active });
-  updateDisclaimer(active.length, totalPins);
+  updateDisclaimer(active.length, active.length + incomplete.length);
 }
 
-// --- Zoom-aware visual radius (purely cosmetic, no data recalc) ---
-function getRadiusForZoom(zoom) {
-  return Math.max(12, Math.min(60, zoom * 3));
+// --- Formatting ---
+function formatDensity(s) {
+  if (s >= 1) return s.toFixed(2) + ' W/m\u00B2';
+  if (s >= 1e-3) return (s * 1e3).toFixed(2) + ' mW/m\u00B2';
+  if (s >= 1e-6) return (s * 1e6).toFixed(2) + ' \u00B5W/m\u00B2';
+  return (s * 1e9).toFixed(2) + ' nW/m\u00B2';
 }
 
-function getBlurForZoom(zoom) {
-  return Math.max(10, Math.min(45, zoom * 2.25));
+function formatPercent(p) {
+  if (p >= 100) return Math.round(p) + ' %';
+  if (p >= 10) return p.toFixed(1) + ' %';
+  if (p >= 0.01) return p.toFixed(2) + ' %';
+  return 'under 0.01 %';
 }
 
-function onZoomEnd() {
-  if (!heatLayer || !emfVisible) return;
-  const zoom = getMap().getZoom();
-  heatLayer.setOptions({ radius: getRadiusForZoom(zoom), blur: getBlurForZoom(zoom) });
+function levelFor(percent) {
+  if (percent >= 100) return { label: 'Above reference level', cls: 'emf-critical' };
+  if (percent >= 50) return { label: 'High', cls: 'emf-high' };
+  if (percent >= 10) return { label: 'Moderate', cls: 'emf-moderate' };
+  if (percent >= 1) return { label: 'Low', cls: 'emf-low' };
+  return { label: 'Very low', cls: 'emf-low' };
 }
 
 // --- Point inspection on click ---
 function handleMapClick(e) {
   if (!emfVisible) return;
-  const map = getMap();
-  const lat = e.latlng.lat;
-  const lng = e.latlng.lng;
+  // Another handler (a tower, a marker) already claimed this click.
+  if (e.defaultPrevented) return;
+  const target = e.originalEvent && e.originalEvent.target;
+  if (target && target.closest && target.closest('.maplibregl-marker, .maplibregl-popup')) return;
+
+  const lat = e.lngLat.lat;
+  const lng = e.lngLat.lng;
   const { active } = getActiveTowers();
 
-  let totalScore = 0;
+  let totalDensity = 0; // W/m²
+  let totalPercent = 0; // % of the ICNIRP general-public reference level
   const contributions = [];
 
   active.forEach(function (t) {
-    const d = haversineDistance(lat, lng, t.lat, t.lng);
-    if (d < 1 || d > (t.radius_m || 1000)) return;
-    const watts = dBmToWatts(t.power_dbm);
-    const atten = getAttenuation(t.frequency_ghz);
-    const score = (watts * atten) / (4 * Math.PI * d * d);
-    totalScore += score;
-    contributions.push({ name: t.name, distance: Math.round(d), score: score });
+    const distance = haversineDistance(lat, lng, t.lat, t.lng);
+    if (distance > t.radius_m) return;
+    const d = Math.max(distance, 1);
+    // Free-space power density of an isotropic source: S = P / (4π d²)
+    const density = dBmToWatts(t.power_dbm) / (4 * Math.PI * d * d);
+    const percent = (density / referenceLevel(t.frequency_ghz)) * 100;
+    totalDensity += density;
+    totalPercent += percent;
+    contributions.push({ name: t.name, distance: Math.round(distance), percent: percent });
   });
 
-  if (totalScore === 0) return;
+  if (!contributions.length) return;
 
-  // Normalize to 0-100
-  const maxPossible = active.reduce(function (acc, t) {
-    const w = dBmToWatts(t.power_dbm);
-    return acc + (w * getAttenuation(t.frequency_ghz)) / (4 * Math.PI);
-  }, 0);
-  const normalized = Math.min(100, Math.round((totalScore / (maxPossible || 1)) * 100));
+  const level = levelFor(totalPercent);
 
-  // Level
-  let level = 'LOW';
-  let levelClass = 'emf-low';
-  if (normalized > 80) { level = 'CRITICAL'; levelClass = 'emf-critical'; }
-  else if (normalized > 60) { level = 'HIGH'; levelClass = 'emf-high'; }
-  else if (normalized > 40) { level = 'MODERATE'; levelClass = 'emf-moderate'; }
-
-  // Sort contributions by score desc
-  contributions.sort(function (a, b) { return b.score - a.score; });
+  contributions.sort(function (a, b) { return b.percent - a.percent; });
   const topContrib = contributions.slice(0, 4);
 
   // Build popup content
@@ -168,39 +231,29 @@ function handleMapClick(e) {
   header.className = 'popup-header';
   const title = document.createElement('span');
   title.className = 'popup-header-title';
-  title.textContent = '> EMF SCORE AT POINT';
+  title.textContent = 'Estimated exposure at this point';
   header.appendChild(title);
   container.appendChild(header);
 
   const grid = document.createElement('div');
   grid.className = 'data-grid';
 
-  function addRow(label, value) {
+  function addRow(label, value, valueClass) {
     const lbl = document.createElement('span');
     lbl.className = 'data-label';
     lbl.textContent = label;
     grid.appendChild(lbl);
     const val = document.createElement('span');
-    val.className = 'data-value';
-    val.textContent = ': ' + value;
+    val.className = 'data-value' + (valueClass ? ' ' + valueClass : '');
+    val.textContent = value;
     grid.appendChild(val);
   }
 
-  addRow('COORDS', lat.toFixed(5) + ', ' + lng.toFixed(5));
-  addRow('RAW', totalScore.toExponential(2) + ' W/m\u00B2');
-  addRow('INDEX', normalized + ' / 100');
-
-  // Level with color
-  const levelLbl = document.createElement('span');
-  levelLbl.className = 'data-label';
-  levelLbl.textContent = 'LEVEL';
-  grid.appendChild(levelLbl);
-  const levelVal = document.createElement('span');
-  levelVal.className = 'data-value ' + levelClass;
-  levelVal.textContent = ': [' + level + ']';
-  grid.appendChild(levelVal);
-
-  addRow('TOWERS', contributions.length + ' IN RANGE');
+  addRow('Location', lat.toFixed(5) + ', ' + lng.toFixed(5));
+  addRow('Power density', formatDensity(totalDensity));
+  addRow('Share of ICNIRP public limit', formatPercent(totalPercent));
+  addRow('Level', level.label, level.cls);
+  addRow('Towers in range', String(contributions.length));
 
   container.appendChild(grid);
 
@@ -209,30 +262,35 @@ function handleMapClick(e) {
     const contribSection = document.createElement('div');
     contribSection.className = 'emf-contributors';
     topContrib.forEach(function (c) {
-      const pct = Math.round((c.score / totalScore) * 100);
+      const share = totalPercent > 0 ? Math.round((c.percent / totalPercent) * 100) : 0;
       const row = document.createElement('div');
       row.className = 'emf-contrib-row';
-      row.textContent = c.name + ' \u2014 ' + c.distance + 'm \u2014 ' + pct + '%';
+      row.textContent = (c.name || 'Unnamed tower') + ' \u2014 ' + c.distance + ' m \u2014 ' + share + ' %';
       contribSection.appendChild(row);
     });
     container.appendChild(contribSection);
   }
 
-  L.popup({ maxWidth: 320, minWidth: 260, className: 'terminal-popup' })
-    .setLatLng(e.latlng)
-    .setContent(container)
-    .openOn(map);
+  const note = document.createElement('p');
+  note.className = 'emf-note';
+  note.textContent = 'Free-space estimate from each tower\u2019s transmit power. ' +
+    'It ignores antenna gain, direction and obstacles, so real exposure can differ a lot.';
+  container.appendChild(note);
+
+  emfPopup = showMapPopup([lng, lat], container, { maxWidth: '320px' });
 }
 
 // --- Disclaimer with coverage info ---
 function updateDisclaimer(activeCount, totalCount) {
   if (!disclaimerEl) return;
   const missing = totalCount - activeCount;
-  let text = '> EMF INDEX: ' + activeCount + '/' + totalCount + ' TOWERS';
+  let text = 'Exposure estimate from ' + activeCount + ' of ' + totalCount +
+    (totalCount === 1 ? ' tower.' : ' towers.');
   if (missing > 0) {
-    text += ' | ' + missing + ' MISSING SIGNAL DATA';
+    text += ' ' + missing + (missing === 1 ? ' has' : ' have') + ' no power or frequency data.';
   }
-  text += ' | ESTIMATE ONLY';
+  if (activeCount > 0) text += ' Click the map to inspect a point.';
+  text += ' Rough estimate only.';
   disclaimerEl.textContent = text;
 }
 
@@ -240,7 +298,7 @@ function showDisclaimer() {
   if (disclaimerEl) return;
   disclaimerEl = document.createElement('div');
   disclaimerEl.className = 'emf-disclaimer';
-  disclaimerEl.textContent = '> EMF INDEX: LOADING...';
+  disclaimerEl.textContent = 'Loading exposure estimate\u2026';
   document.body.appendChild(disclaimerEl);
 }
 
@@ -257,22 +315,25 @@ export function toggleEMF() {
   emfVisible = !emfVisible;
 
   if (emfVisible) {
+    // Re-add the layer after every base-style switch (registered once).
+    if (!styleHookRegistered) {
+      styleHookRegistered = true;
+      onMapStyleReady(function (m) {
+        if (emfVisible) ensureHeatLayer(m);
+      });
+    }
+    showDisclaimer();
     renderHeatmap();
-    // Only zoom visual adjustment — no data recalc on moveend
-    map.on('zoomend', onZoomEnd);
     onMapClickHandler = handleMapClick;
     map.on('click', onMapClickHandler);
-    showDisclaimer();
-    // Update disclaimer after render
-    const { active, incomplete } = getActiveTowers();
-    updateDisclaimer(active.length, active.length + incomplete.length);
   } else {
-    map.off('zoomend', onZoomEnd);
     if (onMapClickHandler) {
       map.off('click', onMapClickHandler);
       onMapClickHandler = null;
     }
-    if (heatLayer) { map.removeLayer(heatLayer); heatLayer = null; }
+    removeHeatLayer(map);
+    if (emfPopup && typeof emfPopup.isOpen === 'function' && emfPopup.isOpen()) closeMapPopup();
+    emfPopup = null;
     hideDisclaimer();
   }
 

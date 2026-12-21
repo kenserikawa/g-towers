@@ -3,48 +3,48 @@ import { sb, getCurrentUserId } from './db.js';
 
 // --- WMO Weather Code Interpretation ---
 const WMO_CODES = {
-  0:  { label: 'CLEAR SKY',          impact: 'NONE',     severity: 0 },
-  1:  { label: 'MAINLY CLEAR',       impact: 'MINIMAL',  severity: 0.1 },
-  2:  { label: 'PARTLY CLOUDY',      impact: 'MINIMAL',  severity: 0.15 },
-  3:  { label: 'OVERCAST',           impact: 'LOW',      severity: 0.2 },
-  45: { label: 'FOG',                impact: 'MODERATE', severity: 0.4 },
-  48: { label: 'DEPOSITING FOG',     impact: 'MODERATE', severity: 0.45 },
-  51: { label: 'LIGHT DRIZZLE',      impact: 'MODERATE', severity: 0.35 },
-  53: { label: 'MODERATE DRIZZLE',   impact: 'MODERATE', severity: 0.4 },
-  55: { label: 'DENSE DRIZZLE',      impact: 'MODERATE', severity: 0.45 },
-  61: { label: 'LIGHT RAIN',         impact: 'MODERATE', severity: 0.45 },
-  63: { label: 'MODERATE RAIN',      impact: 'HIGH',     severity: 0.65 },
-  65: { label: 'HEAVY RAIN',         impact: 'HIGH',     severity: 0.8 },
-  66: { label: 'FREEZING RAIN LT',   impact: 'HIGH',     severity: 0.7 },
-  67: { label: 'FREEZING RAIN HV',   impact: 'HIGH',     severity: 0.85 },
-  71: { label: 'LIGHT SNOW',         impact: 'MODERATE', severity: 0.4 },
-  73: { label: 'MODERATE SNOW',      impact: 'HIGH',     severity: 0.6 },
-  75: { label: 'HEAVY SNOW',         impact: 'HIGH',     severity: 0.75 },
-  77: { label: 'SNOW GRAINS',        impact: 'MODERATE', severity: 0.45 },
-  80: { label: 'RAIN SHOWERS LT',    impact: 'MODERATE', severity: 0.5 },
-  81: { label: 'RAIN SHOWERS MD',    impact: 'HIGH',     severity: 0.7 },
-  82: { label: 'RAIN SHOWERS HV',    impact: 'HIGH',     severity: 0.85 },
-  85: { label: 'SNOW SHOWERS LT',    impact: 'MODERATE', severity: 0.5 },
-  86: { label: 'SNOW SHOWERS HV',    impact: 'HIGH',     severity: 0.75 },
-  95: { label: 'THUNDERSTORM',       impact: 'CRITICAL', severity: 1.0 },
-  96: { label: 'THUNDER + HAIL LT',  impact: 'CRITICAL', severity: 0.95 },
-  99: { label: 'THUNDER + HAIL HV',  impact: 'CRITICAL', severity: 1.0 },
+  0:  { label: 'Clear sky',          impact: 'NONE',     severity: 0 },
+  1:  { label: 'Mainly clear',       impact: 'MINIMAL',  severity: 0.1 },
+  2:  { label: 'Partly cloudy',      impact: 'MINIMAL',  severity: 0.15 },
+  3:  { label: 'Overcast',           impact: 'LOW',      severity: 0.2 },
+  45: { label: 'Fog',                impact: 'MODERATE', severity: 0.4 },
+  48: { label: 'Depositing fog',     impact: 'MODERATE', severity: 0.45 },
+  51: { label: 'Light drizzle',      impact: 'MODERATE', severity: 0.35 },
+  53: { label: 'Moderate drizzle',   impact: 'MODERATE', severity: 0.4 },
+  55: { label: 'Dense drizzle',      impact: 'MODERATE', severity: 0.45 },
+  61: { label: 'Light rain',         impact: 'MODERATE', severity: 0.45 },
+  63: { label: 'Moderate rain',      impact: 'HIGH',     severity: 0.65 },
+  65: { label: 'Heavy rain',         impact: 'HIGH',     severity: 0.8 },
+  66: { label: 'Light freezing rain',   impact: 'HIGH',     severity: 0.7 },
+  67: { label: 'Heavy freezing rain',   impact: 'HIGH',     severity: 0.85 },
+  71: { label: 'Light snow',         impact: 'MODERATE', severity: 0.4 },
+  73: { label: 'Moderate snow',      impact: 'HIGH',     severity: 0.6 },
+  75: { label: 'Heavy snow',         impact: 'HIGH',     severity: 0.75 },
+  77: { label: 'Snow grains',        impact: 'MODERATE', severity: 0.45 },
+  80: { label: 'Light rain showers',    impact: 'MODERATE', severity: 0.5 },
+  81: { label: 'Rain showers',    impact: 'HIGH',     severity: 0.7 },
+  82: { label: 'Heavy rain showers',    impact: 'HIGH',     severity: 0.85 },
+  85: { label: 'Light snow showers',    impact: 'MODERATE', severity: 0.5 },
+  86: { label: 'Heavy snow showers',    impact: 'HIGH',     severity: 0.75 },
+  95: { label: 'Thunderstorm',       impact: 'CRITICAL', severity: 1.0 },
+  96: { label: 'Thunderstorm with light hail',  impact: 'CRITICAL', severity: 0.95 },
+  99: { label: 'Thunderstorm with heavy hail',  impact: 'CRITICAL', severity: 1.0 },
 };
 
 function getWMO(code) {
-  return WMO_CODES[code] || { label: 'UNKNOWN (' + code + ')', impact: 'UNKNOWN', severity: 0.5 };
+  return WMO_CODES[code] || { label: 'Unknown (' + code + ')', impact: 'UNKNOWN', severity: 0.5 };
 }
 
 // --- Impact badge color ---
 function impactColor(impact) {
   switch (impact) {
-    case 'NONE':     return '#00ff88';
-    case 'MINIMAL':  return '#00cc66';
+    case 'NONE':     return '#3DDC97';
+    case 'MINIMAL':  return '#7FE3B8';
     case 'LOW':      return '#88cc00';
-    case 'MODERATE': return '#ffaa00';
-    case 'HIGH':     return '#ff5500';
-    case 'CRITICAL': return '#ff0000';
-    default:         return '#555555';
+    case 'MODERATE': return '#FFB224';
+    case 'HIGH':     return '#FF8A4C';
+    case 'CRITICAL': return '#FF5C5C';
+    default:         return '#A3B0C9';
   }
 }
 
@@ -66,9 +66,11 @@ function generateSparseGrid(bounds, stepMeters) {
   const east = bounds.getEast();
 
   // Approximate degree step from meters
-  const latStep = stepMeters / 111320;
+  // At most a 3 x 3 grid: the panel shows an average, so a zoomed-out view
+  // must not turn into hundreds of requests.
   const midLat = (south + north) / 2;
-  const lngStep = stepMeters / (111320 * Math.cos(midLat * Math.PI / 180));
+  const latStep = Math.max(stepMeters / 111320, (north - south) / 2.001);
+  const lngStep = Math.max(stepMeters / (111320 * Math.cos(midLat * Math.PI / 180)), (east - west) / 2.001);
 
   for (let lat = south; lat <= north; lat += latStep) {
     for (let lng = west; lng <= east; lng += lngStep) {
@@ -401,9 +403,9 @@ function renderWeatherLayer(weatherPoints, metric) {
         // No rain — show a static "clear" indicator instead of empty canvas
         weatherCtx.fillStyle = 'rgba(100,180,255,0.03)';
         weatherCtx.fillRect(0, 0, weatherCanvas.width, weatherCanvas.height);
-        weatherCtx.font = '11px JetBrains Mono, monospace';
+        weatherCtx.font = '600 13px "Sofia Sans", system-ui, sans-serif';
         weatherCtx.fillStyle = 'rgba(100,180,255,0.3)';
-        weatherCtx.fillText('NO PRECIPITATION', 20, weatherCanvas.height - 20);
+        weatherCtx.fillText('No rain right now', 20, weatherCanvas.height - 20);
         return;
       }
       drawRain();
@@ -416,9 +418,9 @@ function renderWeatherLayer(weatherPoints, metric) {
       if (avg.cloud < 1) {
         weatherCtx.fillStyle = 'rgba(180,180,200,0.02)';
         weatherCtx.fillRect(0, 0, weatherCanvas.width, weatherCanvas.height);
-        weatherCtx.font = '11px JetBrains Mono, monospace';
+        weatherCtx.font = '600 13px "Sofia Sans", system-ui, sans-serif';
         weatherCtx.fillStyle = 'rgba(180,180,200,0.3)';
-        weatherCtx.fillText('CLEAR SKY', 20, weatherCanvas.height - 20);
+        weatherCtx.fillText('Clear sky', 20, weatherCanvas.height - 20);
         return;
       }
       drawClouds();
@@ -443,13 +445,13 @@ function updateWeatherPanel(weatherPoints) {
   var updatedRow = weatherPanelEl.querySelector('.weather-updated');
 
   if (!weatherPoints || !weatherPoints.length) {
-    condRow.textContent = 'CONDITION  : --';
-    impactRow.textContent = 'SIGNAL IMP : --';
-    humRow.textContent = 'HUMIDITY   : --';
-    rainRow.textContent = 'RAIN       : --';
-    windRow.textContent = 'WIND       : --';
-    cloudRow.textContent = 'CLOUD CVR  : --';
-    updatedRow.textContent = 'STATUS: NO DATA';
+    condRow.textContent = 'Conditions: --';
+    impactRow.textContent = 'Effect on signal: --';
+    humRow.textContent = 'Humidity: --';
+    rainRow.textContent = 'Rain: --';
+    windRow.textContent = 'Wind: --';
+    cloudRow.textContent = 'Cloud cover: --';
+    updatedRow.textContent = 'No weather data yet';
     return;
   }
 
@@ -459,27 +461,27 @@ function updateWeatherPanel(weatherPoints) {
 
   var wmo = getWMO(center.current.weather_code);
 
-  condRow.textContent = 'CONDITION  : ' + wmo.label;
+  condRow.textContent = 'Conditions: ' + wmo.label;
 
   // Impact badge
   impactRow.textContent = '';
   var impLabel = document.createElement('span');
-  impLabel.textContent = 'SIGNAL IMP : ';
+  impLabel.textContent = 'Effect on signal: ';
   var impBadge = document.createElement('span');
   impBadge.className = 'weather-impact-badge';
-  impBadge.textContent = '[' + wmo.impact + ']';
+  impBadge.textContent = wmo.impact.charAt(0) + wmo.impact.slice(1).toLowerCase();
   impBadge.style.color = impactColor(wmo.impact);
   impBadge.style.borderColor = impactColor(wmo.impact);
   impactRow.appendChild(impLabel);
   impactRow.appendChild(impBadge);
 
-  humRow.textContent = 'HUMIDITY   : ' + (center.current.relative_humidity_2m || 0) + '%';
-  rainRow.textContent = 'RAIN       : ' + (center.current.rain || 0) + ' mm/h';
-  windRow.textContent = 'WIND       : ' + (center.current.wind_speed_10m || 0) + ' km/h';
-  cloudRow.textContent = 'CLOUD CVR  : ' + (center.current.cloud_cover || 0) + '%';
+  humRow.textContent = 'Humidity: ' + (center.current.relative_humidity_2m || 0) + '%';
+  rainRow.textContent = 'Rain: ' + (center.current.rain || 0) + ' mm/h';
+  windRow.textContent = 'Wind: ' + (center.current.wind_speed_10m || 0) + ' km/h';
+  cloudRow.textContent = 'Cloud cover: ' + (center.current.cloud_cover || 0) + '%';
 
   var mins = Math.round((Date.now() - weatherCache.ts) / 60000);
-  updatedRow.textContent = 'UPDATED: ' + (mins < 1 ? 'JUST NOW' : mins + ' MIN AGO');
+  updatedRow.textContent = 'Updated: ' + (mins < 1 ? 'just now' : mins + ' min ago');
 }
 
 // --- Refresh weather data ---
@@ -548,9 +550,9 @@ export function pearsonCorrelation(xs, ys) {
 
 export function correlationLabel(r) {
   var abs = Math.abs(r);
-  if (abs >= 0.7) return r < 0 ? 'STRONG NEGATIVE' : 'STRONG POSITIVE';
-  if (abs >= 0.4) return r < 0 ? 'MODERATE NEGATIVE' : 'MODERATE POSITIVE';
-  return 'WEAK / NO CORRELATION';
+  if (abs >= 0.7) return r < 0 ? 'Strong negative' : 'Strong positive';
+  if (abs >= 0.4) return r < 0 ? 'Moderate negative' : 'Moderate positive';
+  return 'Weak / no correlation';
 }
 
 // --- RSSI Measurement logging with weather snapshot ---
@@ -649,7 +651,7 @@ export function buildCorrelationElement(correlation) {
   var header = document.createElement('button');
   header.type = 'button';
   header.className = 'weather-corr-toggle';
-  header.textContent = '> SIGNAL vs WEATHER  (' + correlation.totalSamples + ' samples)';
+  header.textContent = 'Signal against weather (' + correlation.totalSamples + ' samples)';
   section.appendChild(header);
 
   var body = document.createElement('div');
@@ -705,7 +707,7 @@ export function buildCorrelationElement(correlation) {
     var rainImpact = document.createElement('div');
     rainImpact.className = 'weather-corr-stat';
     var impactLevel = Math.abs(correlation.rainDelta) > 15 ? 'HIGH' : (Math.abs(correlation.rainDelta) > 8 ? 'MODERATE' : 'LOW');
-    rainImpact.textContent = 'RAIN IMPACT: ' + correlation.rainDelta + ' dBm  (' + impactLevel + ')';
+    rainImpact.textContent = 'Effect of rain: ' + correlation.rainDelta + ' dBm (' + impactLevel.toLowerCase() + ')';
     body.appendChild(rainImpact);
   }
 
@@ -713,7 +715,7 @@ export function buildCorrelationElement(correlation) {
   if (correlation.humidityR !== 0) {
     var humStat = document.createElement('div');
     humStat.className = 'weather-corr-stat';
-    humStat.textContent = 'HUMIDITY CORRELATION: ' + correlation.humidityR.toFixed(2);
+    humStat.textContent = 'Humidity correlation: ' + correlation.humidityR.toFixed(2);
     body.appendChild(humStat);
 
     var humLabel = document.createElement('div');
@@ -742,17 +744,17 @@ export function buildWeatherPanelSection(onMetricChange, onRefresh) {
   // Section title — reuses tile-switcher-title class
   var title = document.createElement('div');
   title.className = 'tile-switcher-title';
-  title.textContent = '> WEATHER CONDITIONS';
+  title.textContent = 'Weather here';
   container.appendChild(title);
 
   // Data rows — use geo-status-row pattern (padding 4px 12px)
   var rowDefs = [
-    { key: 'condition', default: 'CONDITION  : [\u25CB PENDING]' },
-    { key: 'impact',    default: 'SIGNAL IMP : --' },
-    { key: 'humidity',  default: 'HUMIDITY   : --' },
-    { key: 'rain',      default: 'RAIN       : --' },
-    { key: 'wind',      default: 'WIND       : --' },
-    { key: 'cloud',     default: 'CLOUD CVR  : --' },
+    { key: 'condition', default: 'Conditions: --' },
+    { key: 'impact',    default: 'Effect on signal: --' },
+    { key: 'humidity',  default: 'Humidity: --' },
+    { key: 'rain',      default: 'Rain: --' },
+    { key: 'wind',      default: 'Wind: --' },
+    { key: 'cloud',     default: 'Cloud cover: --' },
   ];
   rowDefs.forEach(function (def) {
     var row = document.createElement('div');
@@ -764,7 +766,7 @@ export function buildWeatherPanelSection(onMetricChange, onRefresh) {
   // Updated / status row — dimmer than data rows
   var updatedRow = document.createElement('div');
   updatedRow.className = 'weather-data-row weather-updated weather-data-muted';
-  updatedRow.textContent = 'STATUS: LOADING...';
+  updatedRow.textContent = 'Loading the weather…';
   container.appendChild(updatedRow);
 
   // Divider before layer selector
@@ -775,7 +777,7 @@ export function buildWeatherPanelSection(onMetricChange, onRefresh) {
   // Layer title
   var layerTitle = document.createElement('div');
   layerTitle.className = 'tile-switcher-title';
-  layerTitle.textContent = '> WEATHER LAYER';
+  layerTitle.textContent = 'Show on the map';
   container.appendChild(layerTitle);
 
   // Layer options — use tile-option pattern with indicator + label
@@ -838,7 +840,7 @@ export function buildWeatherPanelSection(onMetricChange, onRefresh) {
   var lLow = document.createElement('span');
   lLow.textContent = 'LOW';
   var lHigh = document.createElement('span');
-  lHigh.textContent = 'HIGH';
+  lHigh.textContent = 'High';
   legendLabels.appendChild(lLow);
   legendLabels.appendChild(lHigh);
   legend.appendChild(legendLabels);
@@ -848,8 +850,8 @@ export function buildWeatherPanelSection(onMetricChange, onRefresh) {
   var legendGradients = {
     rain:        'linear-gradient(to right, #003366, #0066ff, #00ccff)',
     humidity:    'linear-gradient(to right, #004433, #006644, #00aa66)',
-    cloud_cover: 'linear-gradient(to right, #1a1a1a, #333333, #555555)',
-    wind:        'linear-gradient(to right, #332200, #aa5500, #ffaa00)',
+    cloud_cover: 'linear-gradient(to right, #1A2438, #3A486A, #A3B0C9)',
+    wind:        'linear-gradient(to right, #332200, #aa5500, #FFB224)',
   };
 
   // Patch onMetricChange to also toggle legend
@@ -893,12 +895,12 @@ export function buildWeatherPanelSection(onMetricChange, onRefresh) {
   var refreshBtn = document.createElement('button');
   refreshBtn.type = 'button';
   refreshBtn.className = 'weather-refresh-btn';
-  refreshBtn.textContent = '> REFRESH WEATHER';
+  refreshBtn.textContent = 'Refresh weather';
   refreshBtn.addEventListener('click', function () {
-    refreshBtn.textContent = '> FETCHING...';
+    refreshBtn.textContent = 'Fetching…';
     refreshBtn.disabled = true;
     onRefresh().finally(function () {
-      refreshBtn.textContent = '> REFRESH WEATHER';
+      refreshBtn.textContent = 'Refresh weather';
       refreshBtn.disabled = false;
     });
   });
