@@ -57,6 +57,33 @@ function dataQualityInfo(score) {
 }
 
 export function getMap() { return map; }
+
+const tileTries = new Map();      // "source/z/x/y" -> attempts so far
+const tileRetryQueue = new Map(); // tiles waiting for the next attempt
+let tileRetryTimer = null;
+function retryQueuedTiles() {
+  tileRetryTimer = null;
+  const bySource = {};
+  tileRetryQueue.forEach(function (entry) {
+    (bySource[entry.source] = bySource[entry.source] || []).push(entry.id);
+  });
+  tileRetryQueue.clear();
+  Object.keys(bySource).forEach(function (source) {
+    try {
+      if (map.getSource(source)) {
+        console.debug('[map] asking again for ' + bySource[source].length + ' map tile(s)');
+        map.refreshTiles(source, bySource[source]);
+      }
+    } catch (err) { /* the source went away with a style change */ }
+  });
+}
+/** Reload the base map, failed tiles included (the connection came back). */
+export function reloadBaseMap() {
+  tileTries.clear();
+  try {
+    if (map && map.getSource('openmaptiles')) map.refreshTiles('openmaptiles');
+  } catch (err) { /* style not ready: tiles load with it */ }
+}
 /** True when this visit started from a remembered position or a link to a place. */
 export function startedFromKnownView() { return startedFromKnown; }
 export function getBaseStyleId() { return baseStyleId; }
@@ -438,11 +465,25 @@ export function initMap() {
   map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
 
   map.on('style.load', onStyleLoad);
-  // One readable line per problem instead of the engine's bare "Error" objects
+  // A map tile that failed to download is asked for again (three times, a
+  // little later each time): a weak connection must not leave holes in the map.
   map.on('error', function (e) {
     const err = e && e.error;
+    const tileId = e && e.tile && e.tile.tileID && e.tile.tileID.canonical;
+    if (tileId && e.sourceId) {
+      const key = e.sourceId + '/' + tileId.z + '/' + tileId.x + '/' + tileId.y;
+      const tries = tileTries.get(key) || 0;
+      if (tries < 3) {
+        tileTries.set(key, tries + 1);
+        tileRetryQueue.set(key, { source: e.sourceId, id: { z: tileId.z, x: tileId.x, y: tileId.y } });
+        if (!tileRetryTimer) tileRetryTimer = setTimeout(retryQueuedTiles, 1200 * (tries + 1));
+        return;
+      }
+    }
+    // One readable line per problem instead of the engine's bare "Error" objects
     console.warn('[map]', (err && (err.message || err.status)) || e, (e && e.sourceId) || '', (err && err.url) || '');
   });
+  map.on('idle', function () { tileTries.clear(); });
   loadBaseStyle(baseStyleId);
 
   map.on('click', function (e) {

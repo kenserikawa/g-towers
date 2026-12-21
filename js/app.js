@@ -2,7 +2,7 @@ import { UI, showLoading, hideLoading, showToast } from './ui.js';
 import { fetchAllPins, fetchPinsSince, fetchAllPinIds, clearCachedProfile } from './db.js';
 import {
   initMap, onTowerSelect, onMapTap, selectTower, clearSelection, getSelectedTowerId,
-  toggleTilt, isTilted, startOrbit, stopOrbit, onMapStyleError, closeMapPopup, startedFromKnownView,
+  toggleTilt, isTilted, startOrbit, stopOrbit, onMapStyleError, closeMapPopup, startedFromKnownView, reloadBaseMap,
 } from './map.js';
 import { initAuth } from './auth.js';
 import { initDropdowns, openModal, closeModal, handleSave, handleDelete, cacheAndRenderPin, removePinFromCache, getPinsCache, isSaving } from './modal.js';
@@ -289,6 +289,7 @@ window.addEventListener('offline', function () {
   showToast('You are offline. The map shows what is saved on this device.', 'warning', 6000);
 });
 window.addEventListener('online', function () {
+  reloadBaseMap();
   if (signedInUserId) loadAllPins();
 });
 
